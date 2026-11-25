@@ -1,0 +1,388 @@
+# AGENTS.md
+
+面向在本仓库动手的人（以及代理）。**每次改动前先读本文件**：它固定这个插件的架构边界、线协议和数据口径。`README.md` 只描述用户看到的行为；两者冲突时，架构与约束以本文件为准，并同步修正 README。
+
+当前目录不是 git 仓库，没有 CI、没有发布流水线；本文件不假设任何提交/发布流程存在。
+
+## 0. 一句话架构
+
+一个 DSH bundle 插件，同一个包两个半：
+
+- **Host 半**（`index.js` + `host/*.js`，纯 ESM）：从 Models 页已经写好的 `llm-pi-ai` 配置发现供应商、从凭据服务解析 key、在 Host 进程内请求各服务的用量接口，归一化后只暴露**一条只读路由** `/provider-usage/state`。
+- **Browser 半**（`client.js`，手写 `window.__ModuleLoader__` 工厂，无构建）：在 `conversation.composer.dock` 注册一个用量环与两个弹框，**只读**上面的路由，不接触任何供应商接口、不接触密钥。
+
+```
+Models 页配置(settings.describe) + 凭据存储(credentials.resolve)
+                     │  仅 Host 进程
+                     ▼
+index.js → host/routes.js → host/usage.js ─┬→ host/providers.js
+                                            ├→ host/opencode.js
+                                            ├→ host/http.js
+                                            └→ host/values.js
+                     │  GET provider-usage/state（仅回环/内网来源）
+                     ▼
+client.js —— 圆环 / 单服务弹框 / 页内总览（纯渲染，60s 轮询）
+```
+
+## 1. 快速开始
+
+### 命令
+
+**没有构建、没有 linter、没有测试框架、没有运行时依赖。不要引入。**
+
+```bash
+node --test test/usage.test.js test/plugin.test.js   # 唯一自动化检查（npm test 等价）
+for f in client.js index.js host/*.js; do node --check "$f" || exit 1; done   # 语法自检
+```
+
+注意：`node --check` 只检查**第一个**参数，README 里的 `node --check client.js index.js host/*.js` 实际只检查了 `client.js`。要逐个检查就用上面的循环。
+
+手工验证（端口换成你实际跑 `dsh web` 的端口，当前会话是 3081）：
+
+```bash
+curl -s http://127.0.0.1:<port>/provider-usage/state | head -c 1200
+```
+
+正常回答是 `{"ok":true,"value":{...}}`；公网来源必须是 403。
+
+### 安装（二选一，绝不叠加）
+
+方式 A（bundle，推荐）：包放进 profile 可解析的位置，在 `~/.dsh/profiles/web/package.json` 的 `dependencies` 加 `"@local/dsh-provider-usage": "link:<repo路径>"`，并把包名加进 `dsh.profile.bundles`。
+
+方式 B（直接插一行）：在 `~/.dsh/profiles/web/cordis.patch.yml` 追加
+
+```yaml
+- insert:
+    - id: provider-usage
+      name: '@local/dsh-provider-usage'
+```
+
+同一个 `id` 出现两次会让 Loader 报重复条目。
+
+### 生效方式
+
+- `host/*.js`、`index.js` 是 ESM：**改完必须重启 `dsh web`**。
+- 只改 `client.js`：由 Client Modules 的产物监听热更新到浏览器，不必刷新。
+- 改 `package.json` 的 `dsh.client` 声明（或首次新增 client 半）：只在 profile 启动时扫描，需重启。
+- `cordis.patch.yml` 走 profile 的 `patchReload: live`，Host 半即时挂载。
+
+## 2. 目录与职责边界
+
+| 路径 | 职责 | 不该出现在这里 |
+| --- | --- | --- |
+| `index.js` | Cordis 插件入口：`name` / `inject = ['webServer']` / `apply(ctx, config)`；options 夹取；用 `ctx.effect` 注册并释放路由 | 任何供应商解析、归一化逻辑 |
+| `host/routes.js` | `/provider-usage` 前缀路由：信任围栏 → 方法 → URL → `service.state()` → JSON 信封 | 上游请求、provider 分支 |
+| `host/usage.js` | 编排：发现 → 并发探测 → 过滤 `unsupported` → 选主窗口 → 附加 token/成本 → 快照缓存/并发合并；Ollama 归一化与总览聚合也在此 | 具体供应商字段解析（放对应 normalizer） |
+| `host/providers.js` | 从 `settings.describe()` 发现 `providers` 字典；按端点 host 分类；`resolveApiKey` 的凭据优先级 | 固定供应商 id / 固定 API 路径 |
+| `host/opencode.js` | OpenCode Go 三个接口的归一化 + 兜底额度常量 | HTTP 传输、缓存 |
+| `host/http.js` | JSON 写出、`asObject`、`UpstreamError`、`codeForStatus`、`requestJson` | 供应商语义 |
+| `host/values.js` | 无依赖标量助手：`numberOr` / `timeOr` / `isoOr` / `percentOf` / `round` / `projectWindow` | 任何 IO |
+| `host/access.js` | 回环 + 私网来源判定 | 认证、cookie、Origin 策略 |
+| `client.js` | 浏览器半：模块级共享 store、轮询、格式化、圆环、弹框、总览、en/zh 字典、样式注入、错误边界 | 供应商 payload 解析、fetch 第三方、密钥 |
+| `cordis.patch.yml` | 插入插件行（`id: provider-usage`） | 配置默认值（默认值在 `index.js`） |
+| `package.json` | `exports`（`.` / `./client` / `./package.json`）、`dsh.bundle.patch`、`dsh.client`、`files` 白名单、`engines.dsh`、`version` | 依赖 |
+| `test/usage.test.js` | 纯归一化/选择/总览/成本的单测，夹具是真实接口形状 | 网络、DOM |
+| `test/plugin.test.js` | 插件形状：`inject`、`name`、单路由注册与释放、异常配置 | 真实 Cordis 容器 |
+| `docs/preview-*.png` | README 截图 | 测试依据 |
+| `README.md` | 用户文档（中文） | 内部实现细节 |
+
+## 3. 依赖方向（防漂移）
+
+固定分层，**只能向下依赖**：
+
+```
+index.js
+  ├─ routes.js ── access.js, http.js
+  └─ usage.js ── http.js, opencode.js, providers.js, values.js
+                     opencode.js ── http.js, values.js
+                     providers.js ── http.js
+                     http.js / values.js / access.js ── （无内部依赖）
+```
+
+规则：
+
+- `host/values.js` 与 `host/http.js` 是最底层；**不得**被允许导入 `usage.js` / `routes.js` / `index.js`。
+- 归一化函数必须保持**纯函数**：输入 payload（+ `now`），输出普通对象。不要在里面读 `ctx`、`process.env`、`Date.now()`（`now` 走参数）、fetch 或写日志。
+- Browser 半**不能** import Host 文件；Host 半**不能** import `client.js`。两者只通过 HTTP 线协议耦合。
+- 新增供应商族只能在 `host/` 内扩展（见 §9-A），不要把它塞进 `routes.js` 或 `client.js`。
+
+## 4. 数据流与安全不变量（不可协商）
+
+1. **密钥永不离开 Host 进程。** 线协议里只能出现：供应商 `id` / `name` / `kind`、百分比、金额、ISO 时间、token 计数、窗口 id、稳定错误码与错误文本。**不得**出现 `baseURL`、`apiKeyEnv`、key 值、上游 URL、上游响应原文。
+2. **Browser 半从不直连上游。** 页面只请求同源文档相对路径 `provider-usage/state`（`<base href="./">`），由 Host 代理。不要为了"少一跳"在 client 里 fetch 供应商。
+3. **路由只读。** 不写配置、不改凭据、不触发采集、不发消息；除内存快照外无副作用。
+4. **信任围栏**（`host/access.js`）：仅 `::1`、`127.*`、`::ffff:` 解包后的回环与 RFC1918 / 169.254 / CGNAT(100.64/10) / ULA(`fc00::/7`) 私网来源；其余一律 403。路由**不在** `/api` 下，因此不享受 shell 的 Host/Origin/cookie 认证——不要以为搬进 `/api` 就"顺便有了认证"。
+5. **错误信息不含敏感内容。** `describeError` 只透出 `UpstreamError.code` 或 `Error.message`；Host 日志只 warn 快照失败原因。不要把 key、完整 URL 或响应体写进错误/日志。
+6. 路由响应带 `cache-control: no-store`、`referrer-policy: no-referrer`；JSON 写出统一走 `writeJson`，不要手写 header。
+
+## 5. 线协议（Host ↔ Browser，冻结契约）
+
+### 信封
+
+- 成功：`200 {"ok":true,"value":<snapshot>}`
+- 失败：
+  - `403 {"ok":false,"error":{"code":"forbidden",...}}`（不可信来源）
+  - `405`（非 GET/HEAD）、`400`（畸形 URL）、`404`（非本前缀路径）、`500`（handler 抛错）
+  - **快照失败**：`200 {"ok":false,"error":{"code":"internal",...}}`（HTTP 成功、业务失败；client 以 `payload.ok !== true` 判错）
+
+### snapshot
+
+```jsonc
+{
+  "fetchedAt": 1764000000000,
+  "providers": [{
+    "id": "opencode-go",            // llm-pi-ai 的 route key
+    "name": "OpenCode Go",          // displayName || id
+    "kind": "opencode",             // "opencode" | "ollama"
+    "status": "ok",                 // "ok" | "error"（unsupported 已在 Host 过滤）
+    "windows": [{
+      "id": "monthly",              // rolling|weekly|monthly|allowance
+      "percent": 39.41,             // 0..100，已夹取
+      "startedAt": "…ISO…",         // 可缺省
+      "resetsAt": "…ISO…",          // 可缺省
+      "limitUSD": 60,               // 可缺省（只有百分比时）
+      "usedUSD": 23.64609,          // 可缺省
+      "projection": { "percent": 55.2 }, // 可缺省
+      "source": "console"           // console|public|balance
+    }],
+    "primary": { "windowId": "monthly", "percent": 39.41 }, // 可缺省
+    "subscription": { "startsAt": "…", "endsAt": "…", "cancelAtPeriodEnd": false }, // OpenCode，可缺省
+    "period": { "from": "…", "until": "…" },                                        // Ollama，可缺省
+    "tokens": {                      // 可缺省
+      "total": 1816369442,           // 服务端口径合计
+      "requests": 8141,
+      "input": 0, "cachedInput": 0, "output": 0, // 仅 Ollama 有拆分
+      "source": "activity"           // activity|provider
+    },
+    "costPerMillion": 0.013,
+    "error": { "code": "unauthorized", "message": "…" } // 仅 status=error
+  }],
+  "selection": { "providerId": "opencode-go", "windowId": "monthly", "percent": 39.41 }, // 可缺省
+  "overview": {
+    "percent": 20.8,                 // 可缺省（无任何美元额度时）
+    "usedUSD": 25, "limitUSD": 120, "projectedUSD": 0,
+    "windows": 4, "providers": 2,
+    "parts": [{ "providerId": "…", "name": "…", "kind": "…", "windowId": "…",
+                "percent": 39.41, "usedUSD": 23.64609, "limitUSD": 60 }]
+  }
+}
+```
+
+### 兼容策略
+
+- **只做增量演进**：新增字段必须可选，Host 先发、client 后读；client 必须能接受旧 Host（缺 `primary` / `overview` / `tokens` / `projection`）。
+- client 已有两处旧 Host 兜底：`primaryOf()` 从窗口推导主窗口、`overviewOf()` 从各主窗口重算总览。新增聚合字段时保留这两条路径，不要在 client 里假设字段一定存在。
+- 字段重命名 = 破坏性变更，必须 Host 与 client 同批改，并同步本文件、README、测试。
+
+### 错误码
+
+Host `codeForStatus`：`unauthorized` / `forbidden` / `not-found` / `rate-limited` / `upstream` / `http`；`requestJson` 另产生 `timeout` / `network` / `invalid-response`；`resolveApiKey` 路径产生 `no-credential`；其余 `unknown`。
+
+**新增错误码必须同时**在 `client.js` 的 `EN` 与 `ZH` 加 `error.<code>`，否则中文界面会直接漏出 Host 的英文 message（`localizeError` 找不到 key 时回退 message）。
+
+## 6. 归一化与口径（Host 内部不可变语义）
+
+### 窗口对象
+
+所有供应商最终统一成同一 window 形状（`id/percent/startedAt/resetsAt/limitUSD/usedUSD/projection/source`）；Browser 半**不解析任何供应商 payload**。
+
+- `percent` 一律 `percentOf()` 夹到 0..100，再按各自精度 `round()`。
+- 金额单位：OpenCode Console 是 **micro-cents 字符串**，1 美元 = `100_000_000`；转换只允许在 `host/opencode.js` 内做。
+- `timeOr`：数字 < 1e12 视为**秒**，否则毫秒；字符串走 `Date.parse`。ISO 输出统一 `isoOr`。
+- `projectWindow` 仅在窗口已过 3%～99.5% 且 `percent > 0` 时给出预测；不要放宽这两个阈值（会把刚开始的窗口预测成天文数字）。
+
+### 每服务主窗口 / 全局选择 / 总览
+
+- `primary` = **该服务所有窗口中 percent 最高者**（不是"月度"），并列取先出现的窗口。
+- `selection` = 所有 `status === 'ok'` 且有 `primary` 的服务里 percent 最高者；并列时**保留配置顺序在前者**（`>` 而非 `>=`）。
+- `overview.percent` = 各服务主窗口的**金额加权**：`Σ usedUSD / Σ limitUSD`；只统计主窗口有 `limitUSD` 的服务。没有美元额度的服务仍进 `parts` 和 `windows`，但不进加权总额。
+- **不同窗口期绝不混算**：5 小时 / 每周 / 每月只取各服务自己的最高档参与总览。
+- `overview.windows` 统计所有 `ok` 服务的全部窗口数；`overview.providers` = `parts.length`。
+
+### token 与每百万成本
+
+- **只使用服务端口径**：OpenCode 用 Console activity 的订阅期 `totalTokens` 求和；Ollama 用 usage buckets 求和。**禁止**用本机 DSH 日志凑数（同一订阅含 opencode CLI、多机、多编辑器，会系统性偏小并带歪成本行）。
+- `tokens.total`：优先取服务端 `total`；否则 `input + output`；`source` 缺省补 `'provider'`。
+- `costPerMillion` = 主窗口 `usedUSD / total * 1_000_000`，4 位小数；`total <= 0` 或 spend 缺失时为 undefined。它是**实际结算价**，不是价目表价格。
+- OpenCode activity 的 `listUSD`（list 价）只是附带字段，**不参与**成本计算。
+
+### 供应商口径速查
+
+| 指标 | OpenCode Go（`opencode.ai`） | Ollama Cloud（`ollama.com`） |
+| --- | --- | --- |
+| 额度窗口 | `rolling`(5h) / `weekly` / `monthly` | 单一 `allowance`（计费周期） |
+| 金额 | `/console/api/go/status` 的 `usedMicroCents`/`limitMicroCents`（精确） | `allowance_usd - balance_usd` |
+| 百分比兜底 | `<base>/usage` 百分比 + 常量 $12/$30/$60 折算 | 无 |
+| 重置 | meter `resetsAt` → public `resetsAt` → 月度用订阅 `endsAt` | `period.until` |
+| token | `/console/api/activity/go` 按日 `totalTokens` 求和（无输入/输出拆分） | `/api/usage` buckets 的 input/cached/output 求和 |
+| 订阅/周期 | `access.startsAt` / `endsAt` / `cancelAtPeriodEnd` | `period.from` / `until` |
+
+### 探测优先级与失败语义
+
+- OpenCode：**Console meter 优先**，公开百分比仅兜底；activity 是可选附加读（失败只会让 token 行不可用，不影响金额/百分比）。Console meter 读不到且公开窗口也为空 → `invalid-response`。
+- Ollama：`/api/balance` 必须成功；`/api/usage` 可选。balance 无可用额度 → `invalid-response`。
+- 上游 `not-found` → `status: 'unsupported'`，**从 providers 中整体剔除**（不占位置、不报错）；其余失败 → `status: 'error'` + `error`，仍出现在弹框/总览里。
+- 缺 key → `status: 'error'` + `code: 'no-credential'`。
+- 单个服务失败**不得**让整次快照失败；`probeAll` 用 `Promise.all` + 每服务的 try/catch 兜住。
+
+### 凭据解析优先级（`resolveApiKey`）
+
+1. `credentials.resolve(apiKeyEnv)` 返回值（Models 页写入的凭据存储；其自身会回退 env）
+2. `process.env[apiKeyEnv]`
+3. 配置里内联的 `apiKey`
+
+注意：当前 `llm-pi-ai` schema **不产生** `apiKey` 字段，第 3 条是为自包含/旧配置保留的兼容路径，不要依赖它做新功能。
+
+### 缓存与轮询
+
+- Host：快照复用 `pollIntervalMs`（默认 60s，夹取 10s–1h）；`inflight` 去重（并发请求共享同一次探测）；`?refresh`（任意值）强制刷新。
+- 探测失败且有旧快照 → 返回旧快照；无旧快照才抛。
+- client：`POLL_MS = 60000`、`FETCH_TIMEOUT_MS = 9000`；页面隐藏时不轮询，重新可见且数据超过 1s 时补一次；手动刷新走 `?refresh=1`。
+- client 的 60s 与 Host 的默认 60s 是**同一条节奏**；改任一侧都要检查另一侧，避免"刷新按钮看起来没反应"。
+
+## 7. Host 半约束
+
+- 纯 ESM、具名导出。`index.js` 必须继续导出 `name = 'provider-usage'`、`inject = ['webServer']`、`apply`。**不要**加 `default export`、CommonJS 或 TypeScript。
+- `webServer` 是唯一硬依赖；`settings`、`credentials` 用 `optionalService(ctx, name)`（`ctx.get` + try/catch）**弱读**，不得写进 `inject`（否则缺少该服务的组合里插件整体不激活）。
+- 路由只能通过 `ctx.effect(() => { const disposers = registerRoutes(...); return () => … }, 'label')` 注册/释放；`register` 返回 disposer，释放时忽略已释放错误。
+- options 只在 `normalizeOptions` 夹取：`pollIntervalMs` ∈ [10000, 3600000]，`requestTimeoutMs` ∈ [1000, 30000]；非法/缺省回落默认值。不要在探测路径里再读 config。
+- 出站请求统一 `requestJson`：GET、`redirect: 'follow'`、`AbortController` 硬超时、`accept-encoding: identity`。**identity 不是可选项**：Host 的代理 undici 包装可能丢掉 `content-encoding` 和自动解压，带压缩的响应会解析成乱码（与 dsh-gitlab 同因）。
+- `requestJson` 的 `user-agent: dsh-provider-usage/<version>` **必须与 `package.json.version` 同步**；改版本时两处一起改。
+- 新增上游调用必须走 `requestJson`（统一错误码/超时/UA），不得直接 `fetch`。
+- `UpstreamError` 的 code 是线协议的一部分（见 §5 错误码），不要随手新增自定义 code 而不加 client 文案。
+- 归一化函数尽量导出，便于 `test/usage.test.js` 直接测；不要把它们包进闭包。
+
+## 8. Browser 半约束
+
+### 模块格式
+
+- 保持手写 `window.__ModuleLoader__.load({ id: '@local/dsh-provider-usage', factory(require) { … return { inject, apply } } })`，无 JSX、无构建、无 `import`/`require` 语句（只有工厂形参 `require`）。
+- 只 `require('react')` / `require('react-dom')`（shell 的基线模块）。要引入别的 shell 包，必须同时把包名加进 `package.json` 的 `dsh.client.external`，否则运行时解析失败。
+- 代码风格沿用现状：`var` + `function` 表达式、无类字段语法、无可选链；这是手写产物，不是源码编译结果。
+- 运行时 Cordis 注入是 `inject: ['slots', 'locale']`；`package.json` 里的 `dsh.client.inject` 只是**信息性包依赖**（不是 Cordis 服务注入），两者含义不同，别混。
+
+### 槽位与视觉
+
+- 唯一注册：`slots.inject('conversation.composer.dock', () => slots.register({ name: 'conversation.composer.dock', id: 'provider-usage', order: 20, locale: NS }, GuardedRing))`。不要新增第二个槽位注册。
+- dock 的渲染顺序是「slot 内容在前、官方 ContextMeter 在后」；`.dsh-pu-root { order: 1 }` 把圆环翻到**读数右侧**。**不要删 `order`**，也不要改圆环几何：14px viewBox、半径 5.5、2px stroke、`stroke-linecap: round`，这是与官方上下文占用读数同一条光学线的前提。
+- 颜色只用 `--dsw-alias-*` / `--dsw-specific-*` 设计 token（可带 `#fff` 之类兜底）；不要在 CSS 里写死主题色。阈值固定：≥95% error、≥80% warn、其余 `--dsw-alias-chart-messages`。
+- 弹框/总览必须 `ReactDOM.createPortal(..., document.body)`（dock 会裁剪）；支持 Esc、点遮罩、关闭按钮、点外部关闭；焦点先落到关闭按钮。
+- 样式通过 `STYLE_ID = 'dsh-provider-usage-style'` 只注入一次，并用 `ctx.effect` 注册移除；不要每次渲染 append 新 `<style>`。
+- 渲染失败必须被 `guarded()` 错误边界吞掉（返回 null），不能把 composer 一起打挂。
+- 没有可用供应商时 `UsageRing` 返回 `null`；模型切到无用量接口的供应商时，回退到 `state.selection` 并显示 `mismatch` 提示，面板在不可用时自动关闭。这些行为是需求，不要"优化"掉。
+
+### 数据与文案
+
+- 只读 `ROUTE = 'provider-usage/state'`（**无前导斜杠**，依赖 `<base href="./">`），`credentials: 'same-origin'`、`cache: 'no-store'`；`payload.ok !== true` 视为错误。
+- 模块级只有一个 `view` store + `listeners` + `pending`：所有挂载实例共享一次轮询。不要每个组件各自 fetch。
+- `useProjection('modelSelection')` 的形状是 `{ next, lastUsed }`，`provider` 是 route key；缺失时回退 `lastUsed`，再回退 `state.selection`。
+- 所有用户可见文案必须同时进 `EN` 与 `ZH`（key 集合一致）；运行期优先用 `props.t`（locale 服务），否则按 `document.lang` 选内置字典。新增 `window.<id>`、`error.<code>`、总览/弹框字段时，两份字典一起加，否则中文界面会漏英文。
+- 格式化只在 client：`formatTokens`（K/M/B，<100 保留 1 位）、`formatUSD`、`formatUSDPrecise`、`formatPercent`、`formatClock`、`formatDay`(MM/DD)、`formatCountdown`；不要把这些搬到 Host，也不要让 Host 返回预格式化字符串。
+
+## 9. 常见修改工作流
+
+### A. 新增一个供应商族（例如某家也有用量接口）
+
+1. `host/providers.js`：`KINDS` 加一条 `{ kind, host }`（host 精确匹配或以 `.` 结尾匹配；不要按 URL 路径猜）。
+2. 新建/扩展 `host/<family>.js`：一个纯 `normalize*(payload, now)`，输出统一 window 形状；金额、百分比、重置时间、token 的计算都留在这里，并导出便于测试。
+3. `host/usage.js`：加 `probe<Family>`（用 `requestJson`，可选接口 `.catch(() => undefined)`），在 `probeProvider` 里按 `kind` 分派；决定 `not-found`/无额度时抛 `UpstreamError` 的 code。
+4. `client.js`：窗口 id 需要新标签时，`EN`/`ZH` 加 `window.<id>`；成本/token 展示若走新形状，确认 `TokenStats` 与 `WindowRow` 能兼容（优先复用现有字段）。
+5. `test/usage.test.js`：加真实 payload 夹具 + 断言（窗口数、percent、金额、重置、token、source）。
+6. 同步 README 的供应商表格与「目前支持」列表。
+
+### B. 新增/修改一个额度窗口或金额字段
+
+1. 归一化层：窗口 `id`、`percent`、`limitUSD`、`usedUSD`、`resetsAt`、`projection` 必须齐全或显式缺省。
+2. OpenCode 的窗口顺序由 `WINDOW_IDS` / `METER_NAMES` 固定，**不要**跟着 payload 顺序走。
+3. client：`window.<id>` 两份字典；`tintFor`、`WindowRow`、`Gauge` 不需要改。
+4. 若影响总览口径，补 `buildOverview` 的测试（加权只算主窗口、无 limit 只进 parts）。
+
+### C. 修改 token 统计口径
+
+1. 只允许服务端口径。确认数据来自 OpenCode `activity/go` 或 Ollama `/api/usage` buckets。
+2. 拆分/合计规则：有 `total` 用 `total`，否则 `input + output`；`source` 保留服务端来源名。
+3. `costPerMillion` 只在 `attachUsageStats` 里算；client 的兜底推导只在 Host 未给 `costPerMillion` 时生效。
+4. 同步 README「本期 token 与每百万 token 成本」与「OpenCode 的 token 从哪来」两节。
+
+### D. 改 UI / 文案 / 布局
+
+1. `client.js` 的 CSS（`dsh-pu-` 前缀）+ 组件 + 两份字典。
+2. 保持 ring 几何与 `order`；面板宽度 `min(320, max(220, vw-16))`、视口夹取逻辑别退化成溢出。
+3. 截图变了就更新 `docs/preview-dock.png` / `preview-panel.png` / `preview-overview.png`，并检查 README 引用。
+4. 只改 `client.js` 可热更新；Host 改动要重启，别在热更新里等 Host 变化。
+
+### E. 改路由/线协议
+
+1. 先改 `host/routes.js`（路径、方法、envelope），再改 Host 归一化/快照字段，最后改 `client.js` 读取。
+2. 路径只能留在 `/provider-usage` 前缀内；client 的相对路径同步改。
+3. 同步 §5 的字段表、README「安装」里的路由名、`test/plugin.test.js` 的路由断言。
+4. 若改信任围栏或方法限制，补对应测试（当前只有形状测试，行为要手工 curl 验）。
+
+### F. 改轮询/超时
+
+1. Host 默认值在 `index.js` 的 `DEFAULTS`，夹取在 `normalizeOptions`；README「配置（可选）」同步。
+2. client 的 `POLL_MS` / `FETCH_TIMEOUT_MS` 与之协调；`FETCH_TIMEOUT_MS` 必须大于 Host 单次上游超时，否则 client 先 abort。
+3. 不要引入"打开弹框就高频刷新"——手动刷新已由 `?refresh` 提供。
+
+### G. 改包元数据/安装形态
+
+- `version` 改动时同步 `host/http.js` 的 UA。
+- `files` 白名单必须覆盖新增的运行文件（`host/*.js` 已覆盖）；`exports` 三个键保持，尤其 `./package.json`（插件元数据读取依赖它）。
+- `engines.dsh` 是声明的宿主下限（当前 `>=0.2.2-rc.1`）；只有实测过新宿主才调整，不要为了"看起来新"乱升。
+- `cordis.patch.yml` 的 `id` 与 README 示例保持一致；不要新增第二个 row。
+
+## 10. 测试
+
+- `test/usage.test.js` 的夹具是 **2026-11-23 / 11-24 从真实接口抓下来的形状**（OpenCode usage/status/activity，Ollama balance/usage）。任一服务改协议，这里先红。
+- 测试原则：归一化函数纯函数直测；固定 `NOW = Date.parse('2026-11-23T09:30:00.000Z')`，不要依赖真实当前时间。
+- 覆盖点：host 分类、窗口数与顺序、Console 优先于公开百分比、早期 `rollingUsage` 形状、activity token 求和与 listUSD、Ollama 金额/周期/bucket 过滤、`costPerMillion`、primary 选择、`selectDefault`、`buildOverview` 加权。
+- `test/plugin.test.js` 覆盖插件形状：`inject`、`name`、单前缀路由注册/释放、缺省/畸形 config 不抛。
+- 改 `host/` 下任何纯函数后，**至少**跑一次 `node --test test/usage.test.js test/plugin.test.js`；改 `client.js` 至少跑 `node --check client.js`；改多个 Host 文件时用 §1 的循环（`node --check` 只检查第一个参数）。
+- 不新增测试框架、不引入断言库、不把测试改成快照文件。
+
+## 11. 文档与元数据同步清单
+
+改到以下内容时，必须同步对应位置（这是最容易被漏掉的漂移来源）：
+
+| 改动 | 同步到 |
+| --- | --- |
+| 供应商/接口/窗口/金额口径 | 本文件 §6 表 + README「目前支持」/「数据来源」/「已知边界」 |
+| token 或成本口径 | README「本期 token 与每百万 token 成本」+「OpenCode 的 token 从哪来」 |
+| 路由路径/方法/信任围栏 | README「安装」+ 本文件 §4/§5 |
+| 轮询/超时/config 键 | README「配置（可选）」+ 本文件 §6/§9-F |
+| 版本 | `package.json.version` + `host/http.js` UA |
+| UI 截图 | `docs/preview-*.png` + README 图片引用 |
+| 安装说明/包名/row id | README「安装」+ `cordis.patch.yml` + `package.json` |
+
+## 12. 反模式（Do NOT）
+
+- **不要**加构建步骤、打包器、linter、测试框架、TypeScript 或任何运行时依赖。
+- **不要**从 Browser 半直连供应商接口，也不要把 key/baseURL 放进线协议、DOM、日志或错误消息。
+- **不要**用本机 DSH 日志统计 OpenCode token（会系统性偏小，且成本行失真）。
+- **不要**把不同窗口期混进"综合占用"，也不要把非主窗口加进加权总额。
+- **不要**在 `client.js` 里解析供应商 payload、写死某个供应商的字段名。
+- **不要**在 `host/routes.js` 里长供应商分支——分支属于 `usage.js` / normalizer。
+- **不要**把路由搬出 `/provider-usage` 前缀、加前导斜杠、或改成 `/api` 下的动态路由。
+- **不要**改圆环的 14px/2px 几何或删掉 `order: 1`，也不要让圆环在无数据时渲染成一个空壳。
+- **不要**新增第二个 slot 注册、第二份 `<style>`、或让组件自己 fetch。
+- **不要**加 `default export`、CJS、或把 `settings`/`credentials` 写成硬 `inject`。
+- **不要**直接 `fetch` 上游；不要绕过 `requestJson` 的 identity/超时/错误码。
+- **不要**只给 EN 或只给 ZH 加文案；不要让新的错误码在没有 `error.<code>` 的情况下上线。
+- **不要**依赖配置里的内联 `apiKey`（当前 schema 不产生它）；它是兼容路径，不是主路径。
+- **不要**在 `unsupported` 供应商上做"占位卡片"——它应被整体剔除。
+- **不要**把 README 当架构文档改：口径与边界写这里，用户行为写 README。
+
+## 13. 评审清单（提交前逐条过）
+
+1. 依赖方向是否仍然只向下？有新增跨层 import 吗？
+2. 线协议是否只**新增可选字段**？旧 Host / 新 client 是否还能工作？
+3. 有没有任何密钥、baseURL、上游原文出现在响应、日志、DOM 或测试夹具里？
+4. 新增供应商分支是否只落在 `providers.js`（分类）+ 新 normalizer + `usage.js`（探测）+ client 文案？
+5. `percent` 是否夹取、金额单位是否只在 `opencode.js` 转换、时间是否统一 ISO？
+6. 主窗口 = 最高占用、总览 = 仅主窗口金额加权，这两条有没有被"顺手改成均值"？
+7. token 是否仍只来自服务端？成本是否仍基于主窗口实际 spend？
+8. `unsupported` 是否仍被剔除、单服务失败是否仍不拖垮整次快照？
+9. client 是否仍只读同源相对路由、模块级单轮询、错误边界包住、无数据返回 null？
+10. 两份字典 key 是否一致？新错误码是否有中英文案？
+11. `node --test test/usage.test.js test/plugin.test.js` 与 §1 的语法自检循环是否都通过？
+12. README、本文件 §6/§11、`package.json.version` + UA、截图引用是否同步？

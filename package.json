@@ -1,0 +1,39 @@
+{
+  "name": "@local/dsh-provider-usage",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "模型订阅用量圆环：读取已配置模型服务的额度用量，在输入框下方上下文占用右侧显示占用最高的额度，点击查看全部限制与预计用量。 · Provider usage ring in the composer dock.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "host/*.js",
+    "cordis.patch.yml",
+    "README.md",
+    "docs/*.png",
+    "test/*.js"
+  ],
+  "engines": {
+    "dsh": ">=0.2.2-rc.1"
+  },
+  "scripts": {
+    "test": "node --test test/usage.test.js test/plugin.test.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+# dsh-provider-usage bundle patch: one dual-face plugin row.
+#
+# The Host half (exports ".") reads the model-provider configuration that the
+# Models page already owns (llm-pi-ai settings namespace), resolves each
+# provider's API key through the credential seam, and serves the summarized
+# usage limits on /provider-usage/state. The dsh.client declaration in
+# package.json makes the browser half (exports "./client") load in the Web GUI
+# and register the ring in the composer dock.
+- insert:
+    - id: provider-usage
+      name: '@local/dsh-provider-usage'
