@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "模型订阅用量圆环：读取已配置模型服务的额度用量，在输入框下方上下文占用右侧显示占用最高的额度，点击查看全部限制与预计用量。 · Provider usage ring in the composer dock.",
+  "description": "模型订阅用量圆环：读取已配置模型服务的额度用量，在模型选择器左侧显示当前服务的 logo 与占用最高的额度，点击查看全部限制与预计用量。 · Provider usage ring left of the composer model selector.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

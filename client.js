@@ -2,11 +2,12 @@
  * Browser half of `@local/dsh-provider-usage` (dsh.client bundle,
  * ModuleLoader factory format — hand-written, no build step).
  *
- * Registers one entry in `conversation.composer.dock`: a ring that sits to the
- * right of the shipped context-occupancy meter and shows the highest used
- * subscription window across the configured providers. Clicking it opens a
- * panel with every window, the dollar allowance, the end-of-period
- * projection, and the tokens used so far.
+ * Registers one entry in `conversation.input.right`: a ring that sits
+ * directly left of the composer's model selector, behind that provider's
+ * brand mark, and shows the highest used subscription window of the provider
+ * the Session's current model runs on. Clicking it opens a panel with every
+ * window, the dollar allowance, the end-of-period projection, and the tokens
+ * used so far.
  *
  * The bundle only reads `/provider-usage/state` (Host half owns discovery,
  * credentials, and upstream calls), so no secret ever reaches the page.
@@ -35,12 +36,24 @@ window.__ModuleLoader__.load({
     /** Injected stylesheet id, so a reload never stacks copies. */
     var STYLE_ID = 'dsh-provider-usage-style'
 
+    /**
+     * Provider brand marks, embedded because the browser half is one file with
+     * no asset route. Both are alpha masks, so the glyph follows the trigger
+     * color in either theme rather than hard-coding a brand color.
+     */
+    var LOGO_OPENCODE = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCA1MTIgNTEyJz48cGF0aCBmaWxsPScjMDAwJyBmaWxsLXJ1bGU9J2V2ZW5vZGQnIGQ9J00zODQgNDE2SDEyOFY5NkgzODRWNDE2Wk0zMjAgMTYwSDE5MlYzNTJIMzIwVjE2MFonLz48cGF0aCBmaWxsPScjMDAwJyBmaWxsLW9wYWNpdHk9Jy41JyBkPSdNMzIwIDIyNFYzNTJIMTkyVjIyNEgzMjBaJy8+PC9zdmc+'
+    var LOGO_OLLAMA = 'data:image/png;base64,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'
+
     var CSS = [
-      '.dsh-pu-root{position:relative;display:inline-flex;flex:none;order:1}',
-      '.dsh-pu-trigger{display:inline-flex;align-items:center;gap:6px;flex:none;height:22px;padding:1px 8px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);font-family:inherit;font-size:var(--dsh-content-font-size-secondary,13px);font-variant-numeric:tabular-nums;line-height:20px;white-space:nowrap;cursor:pointer;transition:background .12s ease,color .12s ease}',
+      '.dsh-pu-root{position:relative;display:inline-flex;align-items:center;flex:none}',
+      '.dsh-pu-trigger{display:inline-flex;align-items:center;gap:5px;flex:none;height:28px;padding:0 6px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-tertiary);font-family:inherit;font-size:var(--dsh-content-font-size-secondary,13px);font-variant-numeric:tabular-nums;line-height:20px;white-space:nowrap;cursor:pointer;transition:background .12s ease,color .12s ease}',
       '.dsh-pu-trigger:hover,.dsh-pu-trigger[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}',
       '.dsh-pu-trigger:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}',
       '.dsh-pu-glyph{display:block;flex:none;overflow:visible}',
+      '.dsh-pu-logo{display:block;flex:none;width:14px;height:14px;background-color:currentColor;opacity:.9;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain}',
+      '.dsh-pu-logo--opencode{-webkit-mask-image:url("' + LOGO_OPENCODE + '");mask-image:url("' + LOGO_OPENCODE + '")}',
+      '.dsh-pu-logo--ollama{-webkit-mask-image:url("' + LOGO_OLLAMA + '");mask-image:url("' + LOGO_OLLAMA + '")}',
+      '.dsh-pu-logo--generic{display:grid;place-items:center;background-color:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-secondary);border-radius:4px;font-size:9px;font-weight:600;line-height:1;text-transform:uppercase}',
       '.dsh-pu-track{fill:none;stroke:var(--dsw-alias-border-l3);stroke-width:2}',
       '.dsh-pu-fill{fill:none;stroke-width:2;stroke-linecap:round;transition:stroke-dasharray .2s ease}',
       '.dsh-pu-tip{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);padding:5px 9px;border-radius:8px;background:var(--dsw-alias-tooltip-bg,#1c1f24);color:var(--dsw-alias-tooltip-label,#fff);font-size:12px;line-height:18px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s ease;z-index:1200;box-shadow:0 4px 16px rgba(0,0,0,.18)}',
@@ -536,6 +549,30 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * The brand mark of the provider whose reading the ring shows. The Host
+     * classifies every provider into a `kind`, so the mark needs no per-route
+     * table; an unknown kind falls back to a monogram tile.
+     * @param {{ kind?: string, name?: string, id?: string }} props - provider identity.
+     * @returns {import('react').ReactElement} the mark.
+     */
+    function ProviderMark(props) {
+      var kind = typeof props.kind === 'string' ? props.kind : ''
+      if (kind === 'opencode' || kind === 'ollama') {
+        return h('span', {
+          className: 'dsh-pu-logo dsh-pu-logo--' + kind,
+          'data-provider-logo': kind,
+          'aria-hidden': 'true',
+        })
+      }
+      var initial = String(props.name || props.id || '?').trim().slice(0, 1)
+      return h('span', {
+        className: 'dsh-pu-logo dsh-pu-logo--generic',
+        'data-provider-logo': kind === '' ? 'unknown' : kind,
+        'aria-hidden': 'true',
+      }, initial)
+    }
+
+    /**
      * The refresh glyph.
      * @returns {import('react').ReactElement} the svg.
      */
@@ -966,7 +1003,8 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * The dock entry: ring, tooltip, and the click-open panel.
+     * The composer tool-row entry: provider mark, ring, tooltip, and the
+     * click-open panel. It is seated directly before the model selector.
      * @param {Record<string, unknown>} props - slot props (session scope + locale seat).
      * @returns {import('react').ReactElement | null} the entry, or null without usage data.
      */
@@ -1089,6 +1127,7 @@ window.__ModuleLoader__.load({
         'aria-expanded': open ? 'true' : 'false',
         onClick: function () { setOpen(!open) },
       },
+      h(ProviderMark, { kind: provider.kind, name: provider.name, id: provider.id }),
       h(Glyph, { percent: percent, tint: tint }),
       h('span', null, formatPercent(percent)),
       ),
@@ -1197,9 +1236,9 @@ window.__ModuleLoader__.load({
         try {
           var slots = ctx.slots
           if (slots === null || slots === undefined || typeof slots.inject !== 'function' || typeof slots.register !== 'function') return
-          slots.inject('conversation.composer.dock', function () {
+          slots.inject('conversation.input.right', function () {
             return slots.register({
-              name: 'conversation.composer.dock',
+              name: 'conversation.input.right',
               id: 'provider-usage',
               order: 20,
               locale: NS,

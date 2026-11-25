@@ -9,7 +9,7 @@
 一个 DSH bundle 插件，同一个包两个半：
 
 - **Host 半**（`index.js` + `host/*.js`，纯 ESM）：从 Models 页已经写好的 `llm-pi-ai` 配置发现供应商、从凭据服务解析 key、在 Host 进程内请求各服务的用量接口，归一化后只暴露**一条只读路由** `/provider-usage/state`。
-- **Browser 半**（`client.js`，手写 `window.__ModuleLoader__` 工厂，无构建）：在 `conversation.composer.dock` 注册一个用量环与两个弹框，**只读**上面的路由，不接触任何供应商接口、不接触密钥。
+- **Browser 半**（`client.js`，手写 `window.__ModuleLoader__` 工厂，无构建）：在 `conversation.input.right`（模型选择器左侧）注册一个用量环，环前是当前服务的品牌 logo，另有单服务弹框与页内总览，**只读**上面的路由，不接触任何供应商接口、不接触密钥。
 
 ```
 Models 页配置(settings.describe) + 凭据存储(credentials.resolve)
@@ -78,7 +78,7 @@ curl -s http://127.0.0.1:<port>/provider-usage/state | head -c 1200
 | `host/http.js` | JSON 写出、`asObject`、`UpstreamError`、`codeForStatus`、`requestJson` | 供应商语义 |
 | `host/values.js` | 无依赖标量助手：`numberOr` / `timeOr` / `isoOr` / `percentOf` / `round` / `projectWindow` | 任何 IO |
 | `host/access.js` | 回环 + 私网来源判定 | 认证、cookie、Origin 策略 |
-| `client.js` | 浏览器半：模块级共享 store、轮询、格式化、圆环、弹框、总览、en/zh 字典、样式注入、错误边界 | 供应商 payload 解析、fetch 第三方、密钥 |
+| `client.js` | 浏览器半：模块级共享 store、轮询、格式化、圆环、供应商 logo mask、弹框、总览、en/zh 字典、样式注入、错误边界 | 供应商 payload 解析、fetch 第三方、密钥 |
 | `cordis.patch.yml` | 插入插件行（`id: provider-usage`） | 配置默认值（默认值在 `index.js`） |
 | `package.json` | `exports`（`.` / `./client` / `./package.json`）、`dsh.bundle.patch`、`dsh.client`、`files` 白名单、`engines.dsh`、`version` | 依赖 |
 | `test/usage.test.js` | 纯归一化/选择/总览/成本的单测，夹具是真实接口形状 | 网络、DOM |
@@ -263,10 +263,11 @@ Host `codeForStatus`：`unauthorized` / `forbidden` / `not-found` / `rate-limite
 
 ### 槽位与视觉
 
-- 唯一注册：`slots.inject('conversation.composer.dock', () => slots.register({ name: 'conversation.composer.dock', id: 'provider-usage', order: 20, locale: NS }, GuardedRing))`。不要新增第二个槽位注册。
-- dock 的渲染顺序是「slot 内容在前、官方 ContextMeter 在后」；`.dsh-pu-root { order: 1 }` 把圆环翻到**读数右侧**。**不要删 `order`**，也不要改圆环几何：14px viewBox、半径 5.5、2px stroke、`stroke-linecap: round`，这是与官方上下文占用读数同一条光学线的前提。
+- 唯一注册：`slots.inject('conversation.input.right', () => slots.register({ name: 'conversation.input.right', id: 'provider-usage', order: 20, locale: NS }, GuardedRing))`。这是 list 槽位，宿主把它的内容渲染在模型选择器**之前**（左）；不要新增第二个槽位注册，也不要挪回 `conversation.composer.dock`。
+- 不改圆环几何：14px viewBox、半径 5.5、2px stroke、`stroke-linecap: round`；触发器高 28px、圆角 8px，与相邻的模型选择器对齐。dock 里只剩官方条目，圆环的 `order: 1` 已随迁移删除。
+- 环前的品牌 logo 按线协议里的 `provider.kind` 选择（`opencode` / `ollama`，其它 kind 走首字母 tile），实现为内嵌 alpha mask + `currentColor`，随主题/悬停变色：不要在 CSS/JS 里写死品牌色，也不要新增静态资源路由或外链图片。
 - 颜色只用 `--dsw-alias-*` / `--dsw-specific-*` 设计 token（可带 `#fff` 之类兜底）；不要在 CSS 里写死主题色。阈值固定：≥95% error、≥80% warn、其余 `--dsw-alias-chart-messages`。
-- 弹框/总览必须 `ReactDOM.createPortal(..., document.body)`（dock 会裁剪）；支持 Esc、点遮罩、关闭按钮、点外部关闭；焦点先落到关闭按钮。
+- 弹框/总览必须 `ReactDOM.createPortal(..., document.body)`（composer 工具行与卡片会裁剪）；支持 Esc、点遮罩、关闭按钮、点外部关闭；焦点先落到关闭按钮。
 - 样式通过 `STYLE_ID = 'dsh-provider-usage-style'` 只注入一次，并用 `ctx.effect` 注册移除；不要每次渲染 append 新 `<style>`。
 - 渲染失败必须被 `guarded()` 错误边界吞掉（返回 null），不能把 composer 一起打挂。
 - 没有可用供应商时 `UsageRing` 返回 `null`；模型切到无用量接口的供应商时，回退到 `state.selection` 并显示 `mismatch` 提示，面板在不可用时自动关闭。这些行为是需求，不要"优化"掉。
@@ -307,7 +308,7 @@ Host `codeForStatus`：`unauthorized` / `forbidden` / `not-found` / `rate-limite
 ### D. 改 UI / 文案 / 布局
 
 1. `client.js` 的 CSS（`dsh-pu-` 前缀）+ 组件 + 两份字典。
-2. 保持 ring 几何与 `order`；面板宽度 `min(320, max(220, vw-16))`、视口夹取逻辑别退化成溢出。
+2. 保持 ring 几何、28px 触发器和 logo mask；面板宽度 `min(320, max(220, vw-16))`、视口夹取逻辑别退化成溢出。
 3. 截图变了就更新 `docs/preview-dock.png` / `preview-panel.png` / `preview-overview.png`，并检查 README 引用。
 4. 只改 `client.js` 可热更新；Host 改动要重启，别在热更新里等 Host 变化。
 
@@ -363,7 +364,7 @@ Host `codeForStatus`：`unauthorized` / `forbidden` / `not-found` / `rate-limite
 - **不要**在 `client.js` 里解析供应商 payload、写死某个供应商的字段名。
 - **不要**在 `host/routes.js` 里长供应商分支——分支属于 `usage.js` / normalizer。
 - **不要**把路由搬出 `/provider-usage` 前缀、加前导斜杠、或改成 `/api` 下的动态路由。
-- **不要**改圆环的 14px/2px 几何或删掉 `order: 1`，也不要让圆环在无数据时渲染成一个空壳。
+- **不要**改圆环的 14px/2px 几何、把注册挪回 `conversation.composer.dock`、或给 logo 写死品牌色/外链图片；也不要让圆环在无数据时渲染成一个空壳。
 - **不要**新增第二个 slot 注册、第二份 `<style>`、或让组件自己 fetch。
 - **不要**加 `default export`、CJS、或把 `settings`/`credentials` 写成硬 `inject`。
 - **不要**直接 `fetch` 上游；不要绕过 `requestJson` 的 identity/超时/错误码。
