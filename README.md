@@ -1,5 +1,10 @@
 # dsh-provider-usage
 
+[![CI](https://github.com/waknow/dsh-provider-usage/actions/workflows/ci.yml/badge.svg)](https://github.com/waknow/dsh-provider-usage/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+> A DeepSeek Harness web plugin that puts a provider-usage ring left of the composer model selector. It reads the model providers you already configured, queries their usage APIs from the Host process, and renders quota windows, reset countdowns, token totals, and cost per million tokens in the browser. API keys never leave the Host process.
+
 模型订阅用量显示：输入框工具行里、模型选择器**左侧**有一个用量环，环前是当前模型服务的品牌 logo；环显示**当前会话所用量模型服务**里占用最高的额度；点击弹框只看这一个服务，弹框底部能在**当前页面内**展开总览——综合占用，再按服务分卡片列出全部额度。
 
 数据完全来自你已经配置好的模型服务，**不需要单独配置**：插件读取 Models 页已经维护的 `llm-pi-ai` 供应商配置（端点、模型列表、API key 引用），从凭据存储里解析 key，再去各服务的用量接口取数。密钥只在 Host 进程内使用，永远不会下发到浏览器。
@@ -22,6 +27,7 @@
 - 环的百分比 = **当前模型服务**所有额度窗口中的最高占用（Ollama 只有一档；OpenCode Go 取 5 小时 / 每周 / 每月里最高的那一档）。
 - 颜色：常态主题蓝；≥80% 琥珀；≥95% 红。
 - 悬停显示 `服务 · 额度窗口 已用 x%`。
+- 会话还没发出第一条消息时，环按**模型选择器当时显示的服务**取数（已选模型，或模型目录里的默认模型）；发出消息后与 Session 记录的选择一致，不会再先闪一下全局占用最高的服务。
 - 当前模型服务没有用量接口时，环退回显示全局占用最高的服务（弹框里会注明原因），不会凭空消失。
 
 ## 弹框：只看当前服务
@@ -91,9 +97,16 @@
 - Host 半（`index.js` + `host/*.js`）：发现供应商、解析凭据、请求用量接口，暴露一条只读路由 `GET /provider-usage/state`。
 - Browser 半（`client.js`，`dsh.client` 声明）：注册 `conversation.input.right` 槽位（模型选择器左侧）里的用量环与弹框。
 
+### 获取代码
+
+```bash
+git clone https://github.com/waknow/dsh-provider-usage.git
+cd dsh-provider-usage
+```
+
 ### 方式一：bundle（推荐，标准安装）
 
-1. 把包放到可以被 profile 解析的位置，例如本机开发时：
+1. 把仓库放到可以被 profile 解析的位置，例如本机开发时：
 
    ```bash
    ln -s /path/to/dsh-provider-usage ~/.dsh/profiles/web/node_modules/@local/dsh-provider-usage
@@ -145,14 +158,29 @@ profile 的 `patchReload: live` 会即时挂载 Host 半；`client.js` 改动由
 
 ## 开发
 
-无构建步骤：`client.js` 是手写的 ModuleLoader 工厂格式，Host 半是普通 ESM。
+无构建步骤、无运行时依赖：`client.js` 是手写的 ModuleLoader 工厂格式，Host 半是普通 ESM。需要 Node.js 22+（CI 覆盖 22 与 24）。
 
 ```bash
-node --test test/usage.test.js test/plugin.test.js   # 归一化 / 选择 / 总览 / 插件形状
-node --check client.js index.js host/*.js            # 语法自检
+npm test        # node --test：归一化 / 选择 / 总览 / 插件形状 / 浏览器半模型选择
+npm run check   # 逐个 node --check（node --check 只检查第一个参数）
 ```
 
 测试里的上游载荷是 2026-11-23 / 11-24 从真实接口抓下来的形状；任一服务改协议，这里会先红。
+
+### 项目结构
+
+| 路径 | 职责 |
+| --- | --- |
+| `index.js` | Cordis 插件入口，注册并释放只读路由 |
+| `host/routes.js` | `GET /provider-usage/state` 的信任围栏与 JSON 信封 |
+| `host/usage.js` | 供应商发现、并发探测、主窗口、总览、60 秒快照缓存 |
+| `host/providers.js` | 按端点分类供应商、解析凭据 |
+| `host/opencode.js` | OpenCode Go 的归一化与金额换算 |
+| `host/http.js` / `host/values.js` / `host/access.js` | HTTP、标量助手、来源判定 |
+| `client.js` | 浏览器半：圆环、弹框、总览、中英文案 |
+| `test/*.test.js` | `node --test` 用例，不依赖网络与 DOM |
+
+架构边界、线协议和数据口径固定在 [AGENTS.md](AGENTS.md)；安全模型见 [SECURITY.md](SECURITY.md)。
 
 ## 已知边界
 
@@ -161,3 +189,17 @@ node --check client.js index.js host/*.js            # 语法自检
 - 只有本机这一份凭据的视角：不汇总其它设备。
 - 额度常量（$12 / $30 / $60）只是 Console 计量读不到时的兜底；正常路径读接口给的 `limitMicroCents`。
 - 本机 Ollama（`127.0.0.1:11434`）没有额度路由，会被跳过。
+
+## 贡献与安全
+
+- 开发约束、提交约定和发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 安全问题请按 [SECURITY.md](SECURITY.md) 私下报告，不要开公开 issue。
+- 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 许可
+
+[MIT](LICENSE) © 2026 Jove Zhu (waknow)
+
+## 免责声明
+
+本项目是社区插件，与 DeepSeek、OpenCode、Ollama 均无隶属或背书关系。所有商标归各自所有者。第三方用量接口可能随时变化；本项目只做只读查询，不对配额、账单或服务可用性作任何保证。

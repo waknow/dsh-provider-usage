@@ -312,7 +312,8 @@ async function probeProvider(ctx, provider, options) {
       windows: [],
       error: {
         code: 'no-credential',
-        message: provider.apiKeyEnv === '' ? 'no API key configured' : 'credential ' + provider.apiKeyEnv + ' is not set',
+        // Never echo the variable name: the wire protocol carries no config keys.
+        message: 'no API key is configured for this provider',
       },
     }
   }

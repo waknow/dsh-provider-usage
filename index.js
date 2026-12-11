@@ -6,7 +6,7 @@
  * ones whose endpoint publishes a subscription-usage API, resolves each key
  * through the credential seam, and serves one summarized snapshot on
  * `/provider-usage/state`. The browser half (`exports ./client`) renders the
- * ring in the composer dock and reads that route.
+ * ring left of the model selector and reads that route.
  *
  * Nothing here writes configuration, spends quota beyond a read-only usage
  * call per provider and minute, or reaches a provider the user has not

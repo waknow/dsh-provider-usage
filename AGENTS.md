@@ -2,7 +2,7 @@
 
 面向在本仓库动手的人（以及代理）。**每次改动前先读本文件**：它固定这个插件的架构边界、线协议和数据口径。`README.md` 只描述用户看到的行为；两者冲突时，架构与约束以本文件为准，并同步修正 README。
 
-当前目录不是 git 仓库，没有 CI、没有发布流水线；本文件不假设任何提交/发布流程存在。
+仓库托管在 GitHub（`waknow/dsh-provider-usage`），默认分支 `main`；CI 只跑 `npm test` 与 `npm run check`，发布走语义化 tag + GitHub Release。提交与发布细则见 `CONTRIBUTING.md`。
 
 ## 0. 一句话架构
 
@@ -10,6 +10,7 @@
 
 - **Host 半**（`index.js` + `host/*.js`，纯 ESM）：从 Models 页已经写好的 `llm-pi-ai` 配置发现供应商、从凭据服务解析 key、在 Host 进程内请求各服务的用量接口，归一化后只暴露**一条只读路由** `/provider-usage/state`。
 - **Browser 半**（`client.js`，手写 `window.__ModuleLoader__` 工厂，无构建）：在 `conversation.input.right`（模型选择器左侧）注册一个用量环，环前是当前服务的品牌 logo，另有单服务弹框与页内总览，**只读**上面的路由，不接触任何供应商接口、不接触密钥。
+  当前服务的判定：优先取 Session 的 `modelSelection` 投影（`next` → `lastUsed`）；投影为空（新会话还没发消息）时读模型选择器共享的 `ctx.modelDirectories` 目录快照的 `current`，**再**退回 Host 快照的全局最高占用。`modelDirectories` 是可选客户端服务（`ctx.get` 拿不到就跳过），不要为它加硬依赖。
 
 ```
 Models 页配置(settings.describe) + 凭据存储(credentials.resolve)
@@ -31,13 +32,13 @@ client.js —— 圆环 / 单服务弹框 / 页内总览（纯渲染，60s 轮�
 **没有构建、没有 linter、没有测试框架、没有运行时依赖。不要引入。**
 
 ```bash
-node --test test/usage.test.js test/plugin.test.js   # 唯一自动化检查（npm test 等价）
-for f in client.js index.js host/*.js; do node --check "$f" || exit 1; done   # 语法自检
+npm test        # node --test，覆盖 client / usage / plugin
+npm run check   # 逐个 node --check（client、Host、测试）
 ```
 
-注意：`node --check` 只检查**第一个**参数，README 里的 `node --check client.js index.js host/*.js` 实际只检查了 `client.js`。要逐个检查就用上面的循环。
+注意：`node --check` 只检查**第一个**参数，所以 `npm run check` 用循环逐个检查。
 
-手工验证（端口换成你实际跑 `dsh web` 的端口，当前会话是 3081）：
+手工验证（端口换成你实际跑 `dsh web` 的端口）：
 
 ```bash
 curl -s http://127.0.0.1:<port>/provider-usage/state | head -c 1200
@@ -246,7 +247,7 @@ Host `codeForStatus`：`unauthorized` / `forbidden` / `not-found` / `rate-limite
 - `webServer` 是唯一硬依赖；`settings`、`credentials` 用 `optionalService(ctx, name)`（`ctx.get` + try/catch）**弱读**，不得写进 `inject`（否则缺少该服务的组合里插件整体不激活）。
 - 路由只能通过 `ctx.effect(() => { const disposers = registerRoutes(...); return () => … }, 'label')` 注册/释放；`register` 返回 disposer，释放时忽略已释放错误。
 - options 只在 `normalizeOptions` 夹取：`pollIntervalMs` ∈ [10000, 3600000]，`requestTimeoutMs` ∈ [1000, 30000]；非法/缺省回落默认值。不要在探测路径里再读 config。
-- 出站请求统一 `requestJson`：GET、`redirect: 'follow'`、`AbortController` 硬超时、`accept-encoding: identity`。**identity 不是可选项**：Host 的代理 undici 包装可能丢掉 `content-encoding` 和自动解压，带压缩的响应会解析成乱码（与 dsh-gitlab 同因）。
+- 出站请求统一 `requestJson`：GET、`redirect: 'follow'`、`AbortController` 硬超时、`accept-encoding: identity`。**identity 不是可选项**：Host 的代理 undici 包装可能丢掉 `content-encoding` 和自动解压，带压缩的响应会解析成乱码（同类代理包装的已知问题）。
 - `requestJson` 的 `user-agent: dsh-provider-usage/<version>` **必须与 `package.json.version` 同步**；改版本时两处一起改。
 - 新增上游调用必须走 `requestJson`（统一错误码/超时/UA），不得直接 `fetch`。
 - `UpstreamError` 的 code 是线协议的一部分（见 §5 错误码），不要随手新增自定义 code 而不加 client 文案。
@@ -338,7 +339,7 @@ Host `codeForStatus`：`unauthorized` / `forbidden` / `not-found` / `rate-limite
 - 测试原则：归一化函数纯函数直测；固定 `NOW = Date.parse('2026-11-23T09:30:00.000Z')`，不要依赖真实当前时间。
 - 覆盖点：host 分类、窗口数与顺序、Console 优先于公开百分比、早期 `rollingUsage` 形状、activity token 求和与 listUSD、Ollama 金额/周期/bucket 过滤、`costPerMillion`、primary 选择、`selectDefault`、`buildOverview` 加权。
 - `test/plugin.test.js` 覆盖插件形状：`inject`、`name`、单前缀路由注册/释放、缺省/畸形 config 不抛。
-- 改 `host/` 下任何纯函数后，**至少**跑一次 `node --test test/usage.test.js test/plugin.test.js`；改 `client.js` 至少跑 `node --check client.js`；改多个 Host 文件时用 §1 的循环（`node --check` 只检查第一个参数）。
+- 改 `host/` 下任何纯函数后，**至少**跑一次 `npm test`；改 `client.js` 至少跑 `node --check client.js`；改多个文件时用 §1 的 `npm run check`。
 - 不新增测试框架、不引入断言库、不把测试改成快照文件。
 
 ## 11. 文档与元数据同步清单
@@ -351,7 +352,7 @@ Host `codeForStatus`：`unauthorized` / `forbidden` / `not-found` / `rate-limite
 | token 或成本口径 | README「本期 token 与每百万 token 成本」+「OpenCode 的 token 从哪来」 |
 | 路由路径/方法/信任围栏 | README「安装」+ 本文件 §4/§5 |
 | 轮询/超时/config 键 | README「配置（可选）」+ 本文件 §6/§9-F |
-| 版本 | `package.json.version` + `host/http.js` UA |
+| 版本 | `package.json.version` + `host/http.js` UA + `CHANGELOG.md` + GitHub Release |
 | UI 截图 | `docs/preview-*.png` + README 图片引用 |
 | 安装说明/包名/row id | README「安装」+ `cordis.patch.yml` + `package.json` |
 
@@ -385,5 +386,5 @@ Host `codeForStatus`：`unauthorized` / `forbidden` / `not-found` / `rate-limite
 8. `unsupported` 是否仍被剔除、单服务失败是否仍不拖垮整次快照？
 9. client 是否仍只读同源相对路由、模块级单轮询、错误边界包住、无数据返回 null？
 10. 两份字典 key 是否一致？新错误码是否有中英文案？
-11. `node --test test/usage.test.js test/plugin.test.js` 与 §1 的语法自检循环是否都通过？
+11. `npm test` 与 `npm run check` 是否都通过？
 12. README、本文件 §6/§11、`package.json.version` + UA、截图引用是否同步？

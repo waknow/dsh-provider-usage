@@ -5,8 +5,8 @@
  *
  * Outbound requests ask for identity encoding: the Host boots a proxy whose
  * undici wrapper can drop `content-encoding` and automatic decompression, so
- * a parsed body would arrive garbled otherwise (the same reason dsh-gitlab
- * asks for it).
+ * a parsed body would arrive garbled otherwise (the same failure mode as
+ * other plugins that share this Host proxy).
  * @module @local/dsh-provider-usage/host/http
  */
 

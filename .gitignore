@@ -1,0 +1,27 @@
+# Dependencies (this project has none, but keep local installs out)
+node_modules/
+
+# Test and coverage output
+coverage/
+.nyc_output/
+*.lcov
+
+# Logs and local environment
+*.log
+npm-debug.log*
+.env
+.env.*
+!.env.example
+
+# Package artifacts
+*.tgz
+*.tar.gz
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local scratch
+tmp/

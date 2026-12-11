@@ -6,6 +6,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { apply, inject, name } from '../index.js'
+import { createUsageService } from '../host/usage.js'
 
 /**
  * Build the smallest context the plugin accepts.
@@ -56,4 +57,39 @@ test('accepts an absent or malformed row config', () => {
     assert.doesNotThrow(() => { apply(ctx, config) })
     assert.equal(registered.length, 1)
   }
+})
+
+test('never echoes a credential variable name on the wire', async () => {
+  const variable = 'DSH_PROVIDER_USAGE_TEST_SECRET'
+  delete process.env[variable]
+  const ctx = {
+    get(service) {
+      if (service === 'settings') {
+        return {
+          describe() {
+            return [{
+              value: {
+                providers: {
+                  'opencode-go': {
+                    baseURL: 'https://opencode.ai/zen/go/v1',
+                    displayName: 'OpenCode Go',
+                    apiKeyEnv: variable,
+                  },
+                },
+              },
+            }]
+          },
+        }
+      }
+      if (service === 'credentials') return { resolve: async () => undefined }
+      return undefined
+    },
+    logger: { warn() {} },
+  }
+  const service = createUsageService(ctx, { pollIntervalMs: 60_000, requestTimeoutMs: 1_000 })
+  const snapshot = await service.state()
+  const entry = snapshot.providers[0]
+  assert.equal(entry.status, 'error')
+  assert.equal(entry.error.code, 'no-credential')
+  assert.doesNotMatch(entry.error.message, new RegExp(variable))
 })

@@ -5,7 +5,7 @@
 # provider's API key through the credential seam, and serves the summarized
 # usage limits on /provider-usage/state. The dsh.client declaration in
 # package.json makes the browser half (exports "./client") load in the Web GUI
-# and register the ring in the composer dock.
+# and register the ring left of the model selector.
 - insert:
     - id: provider-usage
       name: '@local/dsh-provider-usage'
