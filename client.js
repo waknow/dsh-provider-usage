@@ -377,6 +377,92 @@ window.__ModuleLoader__.load({
     }
 
     /* ------------------------------------------------------------------ *
+     * The composer's model selection
+     *
+     * A Session with no message yet records no durable model selection while
+     * the composer already shows the shared catalog's default. Both model
+     * entries resolve that through the per-Session model directory, so the
+     * ring reads the same directory instead of guessing from the global
+     * snapshot the Host keeps for the highest used provider.
+     * ------------------------------------------------------------------ */
+
+    /** Client root context captured at apply, for the optional directory service. */
+    var clientCtx = null
+
+    /** Session id -> shared model directory store. */
+    var directoryStores = new Map()
+
+    /**
+     * The optional `modelDirectories` service the composer model seat owns.
+     * @returns {{ directoryFor: (sessionId: unknown) => unknown } | null} the service.
+     */
+    function sharedModelDirectories() {
+      if (clientCtx === null || typeof clientCtx.get !== 'function') return null
+      try {
+        var service = clientCtx.get('modelDirectories')
+        if (service === null || service === undefined || typeof service.directoryFor !== 'function') return null
+        return service
+      } catch (error) {
+        // The service is optional: without it the ring keeps the Host fallback.
+        return null
+      }
+    }
+
+    /**
+     * The model directory store both selectors share for one Session.
+     * @param {unknown} sessionId - the slot's Session id.
+     * @returns {Record<string, unknown> | null} the store, or null when unavailable.
+     */
+    function directoryStoreOf(sessionId) {
+      if (sessionId === null || sessionId === undefined) return null
+      var known = directoryStores.get(sessionId)
+      if (known !== undefined) return known
+      var service = sharedModelDirectories()
+      if (service === null) return null
+      try {
+        var directory = service.directoryFor(sessionId)
+        var store = directory === null || directory === undefined ? null : directory.store
+        if (store !== null && store !== undefined && typeof store.subscribe === 'function' && typeof store.getSnapshot === 'function') {
+          directoryStores.set(sessionId, store)
+          return store
+        }
+      } catch (error) {
+        // An unmounted Session throws; the next render retries.
+      }
+      return null
+    }
+
+    /**
+     * Subscribe to nothing: the fallback pair without a directory store.
+     * @returns {() => void} unsubscriber.
+     */
+    function subscribeNothing() {
+      return function () {}
+    }
+
+    /** @returns {null} the empty directory snapshot. */
+    function readNothing() {
+      return null
+    }
+
+    /**
+     * Follow the composer model seat's directory snapshot.
+     * @param {unknown} sessionId - the slot's Session id.
+     * @returns {Record<string, unknown> | null} the directory snapshot.
+     */
+    function useModelDirectory(sessionId) {
+      var store = directoryStoreOf(sessionId)
+      var pair = useMemo(function () {
+        if (store === null) return { subscribe: subscribeNothing, read: readNothing }
+        return {
+          subscribe: function (listener) { return store.subscribe(listener) },
+          read: function () { return store.getSnapshot() },
+        }
+      }, [store])
+      return useSyncExternalStore(pair.subscribe, pair.read)
+    }
+
+    /* ------------------------------------------------------------------ *
      * Formatting
      * ------------------------------------------------------------------ */
 
@@ -935,7 +1021,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * The click-open panel, portal-mounted so the dock cannot clip it.
+     * The click-open panel, portal-mounted so the composer row cannot clip it.
      * @param {Record<string, unknown>} props - panel props.
      * @returns {import('react').ReactElement} the portal.
      */
@@ -1019,6 +1105,9 @@ window.__ModuleLoader__.load({
       // The provider the Session's next model step uses; falls back to the last
       // used one while the Agent's initial options still own the route.
       var model = typeof props.useProjection === 'function' ? props.useProjection('modelSelection') : undefined
+      // The composer seat's directory also resolves the catalog default while a
+      // blank Session still has no durable selection; the ring follows it.
+      var directory = useModelDirectory(props === null || props === undefined ? undefined : props.sessionId)
       usePolling()
 
       var state = current.state
@@ -1032,6 +1121,12 @@ window.__ModuleLoader__.load({
         } else if (lastUsed !== null && lastUsed !== undefined && typeof lastUsed.provider === 'string') {
           currentProviderId = lastUsed.provider
         }
+      }
+      // A blank Session records no selection yet: follow the provider the model
+      // selector already shows instead of the globally highest used one.
+      if (currentProviderId === null && directory !== null && directory !== undefined) {
+        var shown = directory.current
+        if (shown !== null && shown !== undefined && typeof shown.provider === 'string') currentProviderId = shown.provider
       }
       var provider = null
       var index
@@ -1218,6 +1313,7 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale'],
       apply: function (ctx) {
         if (ctx === null || ctx === undefined) return
+        clientCtx = ctx
         try {
           injectStyle(ctx)
         } catch (error) {
