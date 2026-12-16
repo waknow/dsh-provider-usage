@@ -2,6 +2,13 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.1] - 2026-12-16
+
+### Fixed
+
+- 当前模型服务没有用量接口、未被识别或探测失败时，环前 logo 现在会切换到当前服务的图标（未识别的显示首字母方块）；额度读数仍回退到全局占用最高的服务。
+- 当前服务在用量快照中探测失败（`status: 'error'`）时，不再让圆环整体消失，而是回退显示最高占用服务的读数并保留原因提示。
+
 ## [0.2.0] - 2026-12-11
 
 首个公开版本。
@@ -29,3 +36,4 @@
 - 本机 Ollama（`127.0.0.1:11434`）没有额度路由，会被跳过。
 
 [0.2.0]: https://github.com/waknow/dsh-provider-usage/releases/tag/v0.2.0
+[0.2.1]: https://github.com/waknow/dsh-provider-usage/releases/tag/v0.2.1

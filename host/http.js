@@ -92,7 +92,7 @@ export async function requestJson(url, options = {}) {
       headers: {
         accept: 'application/json',
         'accept-encoding': 'identity',
-        'user-agent': 'dsh-provider-usage/0.2.0',
+        'user-agent': 'dsh-provider-usage/0.2.1',
         ...options.headers,
       },
     })
