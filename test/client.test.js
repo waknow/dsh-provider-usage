@@ -104,26 +104,39 @@ globalThis.document = {
   addEventListener() {},
   removeEventListener() {},
 }
-globalThis.fetch = async () => ({ ok: true, json: async () => ({ ok: true, value: STATE }) })
+globalThis.fetch = async () => ({ ok: true, json: async () => ({ ok: true, value: activeState }) })
 
 let captured = null
+let activeState = STATE
+let importSeq = 0
 globalThis.window = {
   __ModuleLoader__: {
     load(spec) { captured = spec },
   },
 }
 
-let plugin = null
 let registeredComponent = null
-await import(pathToFileURL(CLIENT).href)
-plugin = captured.factory(name => (name === 'react' ? react : { createPortal: () => null }))
+
+/**
+ * Load a fresh bundle instance whose route answers one snapshot.
+ * @param {Record<string, unknown>} state - snapshot the stubbed Host returns.
+ * @returns {Promise<Record<string, unknown>>} the plugin face.
+ */
+async function loadPlugin(state) {
+  activeState = state
+  captured = null
+  importSeq += 1
+  await import(pathToFileURL(CLIENT).href + '?case=' + importSeq)
+  return captured.factory(name => (name === 'react' ? react : { createPortal: () => null }))
+}
 
 /**
  * Mount the bundle against stub slot and locale faces.
  * @param {unknown} service - the modelDirectories face, or null to omit it.
+ * @param {Record<string, unknown>} plugin - the loaded plugin face.
  * @returns {Function} the registered entry component.
  */
-function mount(service) {
+function mount(service, plugin) {
   registeredComponent = null
   plugin.apply({
     get: name => (name === 'modelDirectories' ? service : undefined),
@@ -179,7 +192,8 @@ async function renderEntry(component, props) {
 /* ------------------------------------------------------------------ tests */
 
 test('blank Session rings the provider its model selector shows', async () => {
-  const entry = mount({ directoryFor: () => directoryOf({ provider: 'ollama', model: 'kimi-k2' }) })
+  const plugin = await loadPlugin(STATE)
+  const entry = mount({ directoryFor: () => directoryOf({ provider: 'ollama', model: 'kimi-k2' }) }, plugin)
   const { element, cleanups } = await renderEntry(entry, {
     sessionId: 'session-blank',
     t: key => key,
@@ -193,7 +207,8 @@ test('blank Session rings the provider its model selector shows', async () => {
 })
 
 test('a recorded Session selection outranks the catalog default', async () => {
-  const entry = mount({ directoryFor: () => directoryOf({ provider: 'opencode', model: 'other' }) })
+  const plugin = await loadPlugin(STATE)
+  const entry = mount({ directoryFor: () => directoryOf({ provider: 'opencode', model: 'other' }) }, plugin)
   const { element, cleanups } = await renderEntry(entry, {
     sessionId: 'session-recorded',
     t: key => key,
@@ -204,7 +219,8 @@ test('a recorded Session selection outranks the catalog default', async () => {
 })
 
 test('without the model directory the Host fallback still applies', async () => {
-  const entry = mount(null)
+  const plugin = await loadPlugin(STATE)
+  const entry = mount(null, plugin)
   const { element, cleanups } = await renderEntry(entry, {
     sessionId: 'session-legacy',
     t: key => key,
@@ -212,4 +228,55 @@ test('without the model directory the Host fallback still applies', async () => 
   })
   for (const cleanup of cleanups) cleanup()
   assert.equal(element.props['data-dsh-provider-usage'], 'opencode')
+})
+
+test('an unrecognized provider switches the mark while the reading falls back', async () => {
+  const plugin = await loadPlugin(STATE)
+  const directory = directoryOf({ provider: 'deepseek', model: 'deepseek-chat' })
+  directory.store.getSnapshot().groups = [{ id: 'deepseek', name: 'DeepSeek', models: [] }]
+  const entry = mount({ directoryFor: () => directory }, plugin)
+  const { element, cleanups } = await renderEntry(entry, {
+    sessionId: 'session-unknown',
+    t: key => key,
+    useProjection: () => ({ lastUsed: null, next: { provider: 'deepseek', model: 'deepseek-chat' } }),
+  })
+  for (const cleanup of cleanups) cleanup()
+  // The numbers stay on the Host's highest-used fallback.
+  assert.equal(element.props['data-dsh-provider-usage'], 'opencode')
+  const trigger = element.props.children[0]
+  const mark = trigger.props.children[0]
+  assert.equal(mark.props.id, 'deepseek')
+  assert.equal(mark.props.name, 'DeepSeek')
+  assert.equal(mark.props.kind, '')
+  const rendered = mark.type(mark.props)
+  assert.match(rendered.props.className, /dsh-pu-logo--generic/)
+  assert.deepEqual(rendered.props.children, ['D'])
+})
+
+test('a provider whose probe failed switches the mark and still falls back', async () => {
+  const failing = {
+    ...STATE,
+    providers: [
+      STATE.providers[0],
+      {
+        id: 'ollama', kind: 'ollama', name: 'Ollama Cloud', status: 'error',
+        windows: [], error: { code: 'unauthorized', message: 'denied' },
+      },
+    ],
+  }
+  const plugin = await loadPlugin(failing)
+  const entry = mount({ directoryFor: () => directoryOf({ provider: 'ollama', model: 'kimi-k2' }) }, plugin)
+  const { element, cleanups } = await renderEntry(entry, {
+    sessionId: 'session-error',
+    t: key => key,
+    useProjection: () => ({ lastUsed: null, next: { provider: 'ollama', model: 'kimi-k2' } }),
+  })
+  for (const cleanup of cleanups) cleanup()
+  assert.equal(element.props['data-dsh-provider-usage'], 'opencode')
+  const trigger = element.props.children[0]
+  const mark = trigger.props.children[0]
+  assert.equal(mark.props.id, 'ollama')
+  assert.equal(mark.props.kind, 'ollama')
+  const rendered = mark.type(mark.props)
+  assert.match(rendered.props.className, /dsh-pu-logo--ollama/)
 })

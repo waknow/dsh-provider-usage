@@ -433,6 +433,28 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Display name of one provider from the shared model directory, even when
+     * the provider publishes no usage surface. Used as the monogram fallback
+     * for an unrecognized current provider.
+     * @param {Record<string, unknown> | null} directory - directory snapshot.
+     * @param {string} providerId - current provider route id.
+     * @returns {string} display name, or an empty string when unknown.
+     */
+    function directoryProviderName(directory, providerId) {
+      if (directory === null || directory === undefined || typeof directory !== 'object') return ''
+      var lists = [directory.groups, directory.failures]
+      for (var listIndex = 0; listIndex < lists.length; listIndex += 1) {
+        var list = Array.isArray(lists[listIndex]) ? lists[listIndex] : []
+        for (var index = 0; index < list.length; index += 1) {
+          var entry = list[index]
+          if (entry === null || entry === undefined || entry.id !== providerId) continue
+          if (typeof entry.name === 'string' && entry.name.trim() !== '') return entry.name.trim()
+        }
+      }
+      return ''
+    }
+
+    /**
      * Subscribe to nothing: the fallback pair without a directory store.
      * @returns {() => void} unsubscriber.
      */
@@ -1128,19 +1150,31 @@ window.__ModuleLoader__.load({
         var shown = directory.current
         if (shown !== null && shown !== undefined && typeof shown.provider === 'string') currentProviderId = shown.provider
       }
-      var provider = null
+      var currentProvider = null
       var index
       if (currentProviderId !== null) {
         for (index = 0; index < providers.length; index += 1) {
-          if (providers[index].id === currentProviderId) provider = providers[index]
+          if (providers[index].id === currentProviderId) currentProvider = providers[index]
         }
       }
-      // A provider without a usage surface leaves the ring on the highest used
-      // provider, so the reading never disappears merely because the current
-      // model is unmetered.
-      if (provider === null && state !== null && state !== undefined && state.selection) {
+      var provider = currentProvider
+      // A provider without a usable reading (unknown, unsupported, or failed)
+      // leaves the ring's numbers on the highest used provider, so the reading
+      // never disappears merely because the current model is unmetered.
+      if ((provider === null || primaryOf(provider) === null) && state !== null && state !== undefined && state.selection) {
         for (index = 0; index < providers.length; index += 1) {
           if (providers[index].id === state.selection.providerId) provider = providers[index]
+        }
+      }
+      // The mark always follows the current model's provider, even while the
+      // reading above falls back to another provider.
+      var mark = provider
+      if (currentProviderId !== null) {
+        if (currentProvider !== null) {
+          mark = currentProvider
+        } else {
+          var directoryName = directoryProviderName(directory, currentProviderId)
+          mark = { id: currentProviderId, name: directoryName === '' ? currentProviderId : directoryName, kind: '' }
         }
       }
       var primary = primaryOf(provider)
@@ -1222,7 +1256,11 @@ window.__ModuleLoader__.load({
         'aria-expanded': open ? 'true' : 'false',
         onClick: function () { setOpen(!open) },
       },
-      h(ProviderMark, { kind: provider.kind, name: provider.name, id: provider.id }),
+      h(ProviderMark, {
+        kind: mark === null || mark === undefined ? '' : mark.kind,
+        name: mark === null || mark === undefined ? '' : mark.name,
+        id: mark === null || mark === undefined ? '' : mark.id,
+      }),
       h(Glyph, { percent: percent, tint: tint }),
       h('span', null, formatPercent(percent)),
       ),

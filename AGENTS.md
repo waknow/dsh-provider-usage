@@ -266,12 +266,12 @@ Host `codeForStatus`：`unauthorized` / `forbidden` / `not-found` / `rate-limite
 
 - 唯一注册：`slots.inject('conversation.input.right', () => slots.register({ name: 'conversation.input.right', id: 'provider-usage', order: 20, locale: NS }, GuardedRing))`。这是 list 槽位，宿主把它的内容渲染在模型选择器**之前**（左）；不要新增第二个槽位注册，也不要挪回 `conversation.composer.dock`。
 - 不改圆环几何：14px viewBox、半径 5.5、2px stroke、`stroke-linecap: round`；触发器高 28px、圆角 8px，与相邻的模型选择器对齐。dock 里只剩官方条目，圆环的 `order: 1` 已随迁移删除。
-- 环前的品牌 logo 按线协议里的 `provider.kind` 选择（`opencode` / `ollama`，其它 kind 走首字母 tile），实现为内嵌 alpha mask + `currentColor`，随主题/悬停变色：不要在 CSS/JS 里写死品牌色，也不要新增静态资源路由或外链图片。
+- 环前的品牌 logo **始终跟随当前模型服务的 provider**，不跟读数回退的 provider 走；按线协议里的 `provider.kind` 选择（`opencode` / `ollama`，其它 kind 或线协议里被剔除的供应商走首字母 tile，名字可读模型目录的 `groups`/`failures`）。实现为内嵌 alpha mask + `currentColor`，随主题/悬停变色：不要在 CSS/JS 里写死品牌色，也不要新增静态资源路由或外链图片。
 - 颜色只用 `--dsw-alias-*` / `--dsw-specific-*` 设计 token（可带 `#fff` 之类兜底）；不要在 CSS 里写死主题色。阈值固定：≥95% error、≥80% warn、其余 `--dsw-alias-chart-messages`。
 - 弹框/总览必须 `ReactDOM.createPortal(..., document.body)`（composer 工具行与卡片会裁剪）；支持 Esc、点遮罩、关闭按钮、点外部关闭；焦点先落到关闭按钮。
 - 样式通过 `STYLE_ID = 'dsh-provider-usage-style'` 只注入一次，并用 `ctx.effect` 注册移除；不要每次渲染 append 新 `<style>`。
 - 渲染失败必须被 `guarded()` 错误边界吞掉（返回 null），不能把 composer 一起打挂。
-- 没有可用供应商时 `UsageRing` 返回 `null`；模型切到无用量接口的供应商时，回退到 `state.selection` 并显示 `mismatch` 提示，面板在不可用时自动关闭。这些行为是需求，不要"优化"掉。
+- 没有可用供应商时 `UsageRing` 返回 `null`；模型切到无用量接口、被剔除或探测失败的供应商时，读数回退到 `state.selection`（即便当前 provider 在 `providers` 里但 `status: 'error'`），但 logo 仍取当前 provider；弹框显示 `mismatch` 提示，面板在不可用时自动关闭。这些行为是需求，不要"优化"掉。
 
 ### 数据与文案
 
