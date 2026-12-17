@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 当前模型服务无法识别或探测失败时，用量环入口改为隐藏，不再显示其他服务的占比；Open Design 在缺少 Control Key 或取数失败时保留可点击的 logo 入口（不显示进度环与百分比），可在详情弹框配置 Control Key；只有完全没有当前服务信息时才退回全局占用最高的服务。
+
 ### Added
 
 - Open Design 支持：识别 `amr-link.open-design.ai` / `open-design.ai` 供应商，从控制面 `amr-api.open-design.ai` 读取 `billing/preflight` 的 5 小时与每周额度窗口（按 `durationSeconds` 识别，仅百分比），并显示 Open Design 品牌 logo 与中英文错误文案。

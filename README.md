@@ -17,9 +17,9 @@
 | Ollama Cloud（`https://ollama.com`） | `GET /api/balance` + `GET /api/usage?range=30d` | 本期额度（单一限制）+ token 明细 |
 | Open Design（`https://amr-link.open-design.ai/v1`） | 控制面 `GET /workspaces/current` + `GET /workspaces/{id}/billing/preflight`（需 Control Key） | 5 小时 / 每周（按 `durationSeconds` 识别，仅百分比） |
 
-其它供应商（DeepSeek、自定义网关、本机 Ollama 等）没有用量接口，会被自动跳过，不占位置也不报错。
+其它供应商（DeepSeek、自定义网关、本机 Ollama 等）没有用量接口，会被自动跳过，不占位置也不报错；当前模型切到它们时用量环入口隐藏。
 
-> Open Design 的模型端点只认推理 key（`sk-amr-…`），它**读不到额度**；额度在控制面 `amr-api.open-design.ai`，只认 Control Key（`vela_ctrl_…`）。没有 Control Key 时该服务会显示「需要控制面 Control Key」的提示，不会误用推理 key。配置方式见下文「[Open Design 的 Control Key](#open-design-的-control-key)」。
+> Open Design 的模型端点只认推理 key（`sk-amr-…`），它**读不到额度**；额度在控制面 `amr-api.open-design.ai`，只认 Control Key（`vela_ctrl_…`）。没有 Control Key 时该服务没有可用读数，不会误用推理 key。配置方式见下文「[Open Design 的 Control Key](#open-design-的-control-key)」。
 
 ## 效果
 
@@ -31,7 +31,7 @@
 - 颜色：常态主题蓝；≥80% 琥珀；≥95% 红。
 - 悬停显示 `服务 · 额度窗口 已用 x%`。
 - 会话还没发出第一条消息时，环按**模型选择器当时显示的服务**取数（已选模型，或模型目录里的默认模型）；发出消息后与 Session 记录的选择一致，不会再先闪一下全局占用最高的服务。
-- 当前模型服务没有用量接口、无法识别或取数失败时，环前的 logo 仍切换为当前模型服务（未识别的显示首字母方块），额度读数退回全局占用最高的服务（弹框里会注明原因），不会凭空消失。
+- 当前模型服务没有用量接口、无法识别或取数失败时，用量环入口隐藏，不会改用其他服务的占比；只有会话完全没有当前模型信息时才退回全局占用最高的服务。Open Design 是例外：缺少 Control Key 或取数失败时保留品牌 logo（不显示进度环与百分比），点击可打开详情弹框查看原因并配置 Control Key。
 
 ## 弹框：只看当前服务
 
@@ -71,7 +71,7 @@
 
 ### 在界面里填写
 
-当前模型服务是 Open Design（或总览里有未配置的 Open Design 卡片）时，会出现 **Open Design 控制面密钥** 区块：显示当前是否已配置及来源（DSH 凭据库 / 环境变量 / 本机登录态）。未配置时直接显示输入框；已配置后总览卡片不再显示配置表单，管理入口只保留在当前服务的详情弹框里——折叠为状态行，「更换」才展开输入框，「清除」只移除凭据库里的值（环境变量或本机 `~/.amr/config.json` 的回退仍然生效）。输入 `vela_ctrl_…` 保存后写入 DSH 凭据库的 `OPENDESIGN_CONTROL_KEY` 并立即刷新快照；输入框不回显已保存的密钥。
+当前模型服务是 Open Design 时，详情弹框里会出现 **Open Design 控制面密钥** 区块；总览里未配置的 Open Design 卡片也会显示它：显示当前是否已配置及来源（DSH 凭据库 / 环境变量 / 本机登录态）。未配置时直接显示输入框；已配置后总览卡片不再显示配置表单，管理入口只保留在当前服务的详情弹框里——折叠为状态行，「更换」才展开输入框，「清除」只移除凭据库里的值（环境变量或本机 `~/.amr/config.json` 的回退仍然生效）。输入 `vela_ctrl_…` 保存后写入 DSH 凭据库的 `OPENDESIGN_CONTROL_KEY` 并立即刷新快照；输入框不回显已保存的密钥。当前 Open Design 没有可用读数时只保留品牌 logo 入口，点击即可在详情弹框里填写 Control Key（也可使用环境变量 / 本机登录态）。
 
 ## 本期 token 与每百万 token 成本
 
@@ -174,7 +174,7 @@ profile 的 `patchReload: live` 会即时挂载 Host 半；`client.js` 改动由
 - 路由只回答回环地址与内网地址（LAN / Tailscale / WSL）；公网来源一律 403。
 - 查询只读：不写 Models 配置、不动订阅、不发送消息。唯一的写操作是用户在界面里显式保存/清除 Open Design Control Key（写入 DSH 凭据库）；写入请求要求携带 `x-provider-usage-action` 头，避免被跨站表单触发。
 - API key 只在 Host 进程内解析使用；浏览器只拿到百分比、金额、时间、token 计数与 Control Key 的配置状态，不会读回已保存的密钥。
-- 用量接口被限流或失败时，环保持上一次读数或退回全局最高，不会把错误弹到输入框。
+- 用量接口被限流或失败时，有旧快照就保持上一次读数；当前服务没有可用读数时环隐藏（Open Design 保留 logo 入口），不会误显示其他服务的占比，也不会把错误弹到输入框。
 
 ## 开发
 

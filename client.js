@@ -88,7 +88,6 @@ window.__ModuleLoader__.load({
       '.dsh-pu-proj{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:18px}',
       '.dsh-pu-tokens{margin-top:2px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:18px}',
       '.dsh-pu-error{color:var(--dsw-alias-state-error-primary);font-size:11px;line-height:18px;word-break:break-word}',
-      '.dsh-pu-mismatch{margin-top:6px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}',
       '.dsh-pu-key{margin-top:8px;padding:10px 0 0;border-top:1px solid var(--dsw-alias-border-l1)}',
       '.dsh-pu-key-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}',
       '.dsh-pu-key-title{font-weight:500;color:var(--dsw-alias-label-primary)}',
@@ -174,8 +173,6 @@ window.__ModuleLoader__.load({
       'close': 'Close',
       'subscription': 'Subscription {from} – {to}',
       'periodLabel': 'Billing period {from} – {to}',
-      'mismatch': '{provider} publishes no usage API — showing the highest used provider',
-      'mismatchError': '{provider}: {reason} — showing the highest used provider',
       'key.title': 'Open Design Control Key',
       'key.configured': 'Configured · {source}',
       'key.notConfigured': 'Not configured',
@@ -247,8 +244,6 @@ window.__ModuleLoader__.load({
       'close': '关闭',
       'subscription': '订阅 {from} – {to}',
       'periodLabel': '本期 {from} – {to}',
-      'mismatch': '当前模型服务（{provider}）没有用量接口，这里显示占用最高的服务',
-      'mismatchError': '{provider}：{reason}，这里显示占用最高的服务',
       'key.title': 'Open Design 控制面密钥',
       'key.configured': '已配置 · {source}',
       'key.notConfigured': '未配置',
@@ -503,28 +498,6 @@ window.__ModuleLoader__.load({
         // An unmounted Session throws; the next render retries.
       }
       return null
-    }
-
-    /**
-     * Display name of one provider from the shared model directory, even when
-     * the provider publishes no usage surface. Used as the monogram fallback
-     * for an unrecognized current provider.
-     * @param {Record<string, unknown> | null} directory - directory snapshot.
-     * @param {string} providerId - current provider route id.
-     * @returns {string} display name, or an empty string when unknown.
-     */
-    function directoryProviderName(directory, providerId) {
-      if (directory === null || directory === undefined || typeof directory !== 'object') return ''
-      var lists = [directory.groups, directory.failures]
-      for (var listIndex = 0; listIndex < lists.length; listIndex += 1) {
-        var list = Array.isArray(lists[listIndex]) ? lists[listIndex] : []
-        for (var index = 0; index < list.length; index += 1) {
-          var entry = list[index]
-          if (entry === null || entry === undefined || entry.id !== providerId) continue
-          if (typeof entry.name === 'string' && entry.name.trim() !== '') return entry.name.trim()
-        }
-      }
-      return ''
     }
 
     /**
@@ -1357,9 +1330,6 @@ window.__ModuleLoader__.load({
           }, h(RefreshGlyph, null)),
         ),
         h(ProviderBlock, { provider: props.provider, t: t }),
-        props.notice === null || props.notice === undefined
-          ? null
-          : h('div', { className: 'dsh-pu-mismatch' }, props.notice),
         controlProvider === null
           ? null
           : h(ControlKeyForm, { t: t, provider: controlProvider, onChanged: props.onKeyChanged }),
@@ -1440,63 +1410,47 @@ window.__ModuleLoader__.load({
           if (providers[index].id === currentProviderId) currentProvider = providers[index]
         }
       }
+      // A known current provider must supply its own reading: if it is
+      // unrecognized, unsupported, or failed, the entry hides instead of
+      // borrowing another provider's numbers. Only a Session with no current
+      // provider at all (no projection and no directory) keeps the Host's
+      // global selection as a compatibility fallback.
       var provider = currentProvider
-      // A provider without a usable reading (unknown, unsupported, or failed)
-      // leaves the ring's numbers on the highest used provider, so the reading
-      // never disappears merely because the current model is unmetered.
-      if ((provider === null || primaryOf(provider) === null) && state !== null && state !== undefined && state.selection) {
+      if (currentProviderId === null && state !== null && state !== undefined && state.selection) {
         for (index = 0; index < providers.length; index += 1) {
           if (providers[index].id === state.selection.providerId) provider = providers[index]
         }
       }
-      // The mark always follows the current model's provider, even while the
-      // reading above falls back to another provider.
-      var mark = provider
-      if (currentProviderId !== null) {
-        if (currentProvider !== null) {
-          mark = currentProvider
-        } else {
-          var directoryName = directoryProviderName(directory, currentProviderId)
-          mark = { id: currentProviderId, name: directoryName === '' ? currentProviderId : directoryName, kind: '' }
-        }
-      }
       var primary = primaryOf(provider)
-      var available = provider !== null && primary !== null
+      var available = provider !== null && provider.status !== 'error' && primary !== null
+      // Open Design can still open its detail panel with the Control Key form
+      // while its quota is unavailable; only the logo remains, without a ring
+      // or a percentage borrowed from another provider.
+      var markOnly = !available && currentProvider !== null && currentProvider.kind === 'opendesign'
+      var entry = available || markOnly
       var percent = available ? Math.max(0, Math.min(100, num(primary.percent))) : 0
-      var label = available
-        ? t('ringLabel', {
+      var label = ''
+      if (available) {
+        label = t('ringLabel', {
           provider: String(provider.name || provider.id),
           window: windowLabel(String(primary.windowId), t),
           percent: Math.round(percent),
         })
-        : ''
-      var controlProvider = null
-      if (currentProvider !== null && currentProvider.kind === 'opendesign') {
-        controlProvider = currentProvider
-      } else if (provider !== null && provider.kind === 'opendesign') {
-        controlProvider = provider
+      } else if (markOnly) {
+        var reason = localizeError(currentProvider.error, t)
+        label = String(currentProvider.name || currentProvider.id) + ' · ' + reason
       }
+      var controlProvider = provider !== null && provider.kind === 'opendesign' ? provider : null
       var activeProviderId = currentProviderId
       if (activeProviderId === null && state !== null && state !== undefined && state.selection !== null && state.selection !== undefined && typeof state.selection.providerId === 'string') {
         activeProviderId = state.selection.providerId
       }
-      var notice = null
-      if (currentProviderId !== null && provider !== null && provider.id !== currentProviderId) {
-        if (currentProvider !== null && currentProvider.id === currentProviderId && currentProvider.status === 'error') {
-          notice = t('mismatchError', {
-            provider: String(currentProvider.name || currentProvider.id),
-            reason: localizeError(currentProvider.error, t),
-          })
-        } else {
-          notice = t('mismatch', { provider: currentProviderId })
-        }
-      }
 
       // A model switch can drop the reading while the entry stays mounted.
       useEffect(function () {
-        if (!available && open) setOpen(false)
-        if (!available && overviewOpen) setOverviewOpen(false)
-      }, [available, open, overviewOpen])
+        if (!entry && open) setOpen(false)
+        if (!entry && overviewOpen) setOverviewOpen(false)
+      }, [entry, open, overviewOpen])
 
       // Escape and outside-pointer dismissal; the trigger owns click toggling.
       useEffect(function () {
@@ -1540,7 +1494,7 @@ window.__ModuleLoader__.load({
         }
       }, [open])
 
-      if (!available) return null
+      if (!entry) return null
 
       var tint = tintFor(percent)
       return h('span', {
@@ -1558,12 +1512,12 @@ window.__ModuleLoader__.load({
         onClick: function () { setOpen(!open) },
       },
       h(ProviderMark, {
-        kind: mark === null || mark === undefined ? '' : mark.kind,
-        name: mark === null || mark === undefined ? '' : mark.name,
-        id: mark === null || mark === undefined ? '' : mark.id,
+        kind: provider.kind,
+        name: provider.name,
+        id: provider.id,
       }),
-      h(Glyph, { percent: percent, tint: tint }),
-      h('span', null, formatPercent(percent)),
+      available ? h(Glyph, { percent: percent, tint: tint }) : null,
+      available ? h('span', null, formatPercent(percent)) : null,
       ),
       h('span', { className: 'dsh-pu-tip', 'aria-hidden': 'true' }, label),
       open && position !== null && provider !== null
@@ -1572,7 +1526,6 @@ window.__ModuleLoader__.load({
           t: t,
           provider: provider,
           controlProvider: controlProvider,
-          notice: notice,
           position: position,
           panelRef: panelRef,
           loading: current.loading,

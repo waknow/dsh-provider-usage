@@ -230,7 +230,7 @@ test('without the model directory the Host fallback still applies', async () => 
   assert.equal(element.props['data-dsh-provider-usage'], 'opencode')
 })
 
-test('an unrecognized provider switches the mark while the reading falls back', async () => {
+test('an unrecognized provider hides the entry instead of borrowing a reading', async () => {
   const plugin = await loadPlugin(STATE)
   const directory = directoryOf({ provider: 'deepseek', model: 'deepseek-chat' })
   directory.store.getSnapshot().groups = [{ id: 'deepseek', name: 'DeepSeek', models: [] }]
@@ -241,19 +241,10 @@ test('an unrecognized provider switches the mark while the reading falls back', 
     useProjection: () => ({ lastUsed: null, next: { provider: 'deepseek', model: 'deepseek-chat' } }),
   })
   for (const cleanup of cleanups) cleanup()
-  // The numbers stay on the Host's highest-used fallback.
-  assert.equal(element.props['data-dsh-provider-usage'], 'opencode')
-  const trigger = element.props.children[0]
-  const mark = trigger.props.children[0]
-  assert.equal(mark.props.id, 'deepseek')
-  assert.equal(mark.props.name, 'DeepSeek')
-  assert.equal(mark.props.kind, '')
-  const rendered = mark.type(mark.props)
-  assert.match(rendered.props.className, /dsh-pu-logo--generic/)
-  assert.deepEqual(rendered.props.children, ['D'])
+  assert.equal(element, null)
 })
 
-test('a provider whose probe failed switches the mark and still falls back', async () => {
+test('a provider whose probe failed hides the entry instead of borrowing a reading', async () => {
   const failing = {
     ...STATE,
     providers: [
@@ -272,13 +263,40 @@ test('a provider whose probe failed switches the mark and still falls back', asy
     useProjection: () => ({ lastUsed: null, next: { provider: 'ollama', model: 'kimi-k2' } }),
   })
   for (const cleanup of cleanups) cleanup()
-  assert.equal(element.props['data-dsh-provider-usage'], 'opencode')
+  assert.equal(element, null)
+})
+
+test('an Open Design provider without its Control Key keeps a logo-only entry', async () => {
+  const state = {
+    ...STATE,
+    providers: [
+      STATE.providers[0],
+      {
+        id: 'opendesign', kind: 'opendesign', name: 'Open Design', status: 'error',
+        windows: [], error: { code: 'control-key-required', message: 'missing key' },
+        controlKey: { configured: false, source: 'none', writable: true },
+      },
+    ],
+    selection: { providerId: 'opencode', windowId: 'monthly', percent: 41 },
+  }
+  const plugin = await loadPlugin(state)
+  const entry = mount({ directoryFor: () => directoryOf({ provider: 'opendesign', model: 'claude-haiku-5.5' }) }, plugin)
+  const { element, cleanups } = await renderEntry(entry, {
+    sessionId: 'session-opendesign-missing-key',
+    t: key => key,
+    useProjection: () => ({ lastUsed: null, next: { provider: 'opendesign', model: 'claude-haiku-5.5' } }),
+  })
+  for (const cleanup of cleanups) cleanup()
+  assert.equal(element.props['data-dsh-provider-usage'], 'opendesign')
   const trigger = element.props.children[0]
   const mark = trigger.props.children[0]
-  assert.equal(mark.props.id, 'ollama')
-  assert.equal(mark.props.kind, 'ollama')
+  assert.equal(mark.props.kind, 'opendesign')
+  assert.equal(mark.props.id, 'opendesign')
+  assert.equal(trigger.props.children[1], null)
+  assert.equal(trigger.props.children[2], null)
+  assert.match(String(trigger.props['aria-label']), /Open Design/)
   const rendered = mark.type(mark.props)
-  assert.match(rendered.props.className, /dsh-pu-logo--ollama/)
+  assert.match(rendered.props.className, /dsh-pu-logo--opendesign/)
 })
 
 test('an Open Design provider renders its own logo and reading', async () => {
