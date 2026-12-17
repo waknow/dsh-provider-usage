@@ -2,6 +2,14 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- Open Design 支持：识别 `amr-link.open-design.ai` / `open-design.ai` 供应商，从控制面 `amr-api.open-design.ai` 读取 `billing/preflight` 的 5 小时与每周额度窗口（按 `durationSeconds` 识别，仅百分比），并显示 Open Design 品牌 logo 与中英文错误文案。
+- Open Design Control Key 解析：DSH 凭据存储的 `OPENDESIGN_CONTROL_KEY` / `VELA_CONTROL_KEY`、同名的进程环境变量，以及本机 vela / 桌面端登录态 `~/.amr/config.json`；推理 key `sk-amr-…` 不会被发往控制面。
+- 界面内 Open Design Control Key 配置入口：用量弹框与未配置的总览 Open Design 卡片显示当前配置来源；已配置时总览卡片隐藏入口，详情弹框折叠为状态行，点「更换」才展开输入，未配置时直接显示输入；可填写 `vela_ctrl_…` 保存到 DSH 凭据库或清除已保存的值。总览卡片与占比 chips 把正在使用的 provider 排在最前面。Host 新增 `GET/POST/DELETE /provider-usage/opendesign-key`，写入请求要求 `x-provider-usage-action` 头且不回显密钥。
+
 ## [0.2.1] - 2026-12-16
 
 ### Fixed

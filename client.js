@@ -29,6 +29,8 @@ window.__ModuleLoader__.load({
     var NS = 'provider-usage'
     /** The Host route this bundle reads (document-relative: the GUI uses <base href="./">). */
     var ROUTE = 'provider-usage/state'
+    /** Explicit Control Key configuration route (same document-relative base). */
+    var KEY_ROUTE = 'provider-usage/opendesign-key'
     /** Poll cadence; the Host reuses a snapshot for the same interval. */
     var POLL_MS = 60000
     /** Client-side guard in case a probe hangs. */
@@ -41,6 +43,7 @@ window.__ModuleLoader__.load({
      * no asset route. Both are alpha masks, so the glyph follows the trigger
      * color in either theme rather than hard-coding a brand color.
      */
+    var LOGO_OPENDESIGN = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iODIiIGhlaWdodD0iODIiIHZpZXdCb3g9IjAgMC43MjY1NjIgODIgODIiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxwYXRoIGQ9Ik00MSAwLjcyNjU2MkM3Ni41NzUzIDAuNzI2NTYyIDgyIDYuMTUxMjEgODIgNDEuNzI2NkM4MiA3Ny4zMDE5IDc2LjU3NTMgODIuNzI2NiA0MSA4Mi43MjY2QzUuNDI0NjUgODIuNzI2NiAwIDc3LjMwMTkgMCA0MS43MjY2QzAgNi4xNTEyMSA1LjQyNDY1IDAuNzI2NTYyIDQxIDAuNzI2NTYyWk00MC44OTA2IDE2LjQyNThDMjYuOTE2NCAxNi40MjU4IDE1LjU4NzkgMjcuNzU0MyAxNS41ODc5IDQxLjcyODVDMTUuNTg3OSA0Ni43NzU3IDE1LjU4NzkgNTguMDIxOSAxNS41ODc5IDYzLjY2NUMxNS41ODggNjUuNTI4MSAxNy4wOTEgNjcuMDMxMiAxOC45NTQxIDY3LjAzMTJINDAuODkwNkM1NC44NjQ3IDY3LjAzMTEgNjYuMTkzMiA1NS43MDI2IDY2LjE5MzQgNDEuNzI4NUM2Ni4xOTM0IDI3Ljc1NDQgNTQuODY0NyAxNi40MjU5IDQwLjg5MDYgMTYuNDI1OFpNNDAuODkwNiAyMS40ODYzQzUyLjA2OTkgMjEuNDg2NCA2MS4xMzI4IDMwLjU0OTIgNjEuMTMyOCA0MS43Mjg1QzYxLjEzMjcgNTIuOTA3OCA1Mi4wNjk5IDYxLjk3MDYgNDAuODkwNiA2MS45NzA3QzI5LjcxMTMgNjEuOTcwNyAyMC42NDg1IDUyLjkwNzggMjAuNjQ4NCA0MS43Mjg1QzIwLjY0ODQgMzAuNTQ5MSAyOS43MTEzIDIxLjQ4NjMgNDAuODkwNiAyMS40ODYzWk0zMi42NDQ1IDMyLjI1NDlDMzEuOTkyMSAzMi4wMDI3IDMxLjM1MDMgMzIuNjQ2OSAzMS41OTk2IDMzLjMwMzdMMzkuMzE0NSA1My42MDQ1QzM5LjYzNDUgNTQuNDQ2OCA0MC44NzcgNTQuMjE2MiA0MC44NzcgNTMuMzE0NVY0MS42ODM2SDUyLjY2NUM1My41NjA1IDQxLjY4MzYgNTMuNzkwOCA0MC40MzY4IDUyLjk1NTEgNDAuMTEzM0wzMi42NDQ1IDMyLjI1NDlaIiBmaWxsPSIjMDAwIi8+Cjwvc3ZnPgo='
     var LOGO_OPENCODE = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCA1MTIgNTEyJz48cGF0aCBmaWxsPScjMDAwJyBmaWxsLXJ1bGU9J2V2ZW5vZGQnIGQ9J00zODQgNDE2SDEyOFY5NkgzODRWNDE2Wk0zMjAgMTYwSDE5MlYzNTJIMzIwVjE2MFonLz48cGF0aCBmaWxsPScjMDAwJyBmaWxsLW9wYWNpdHk9Jy41JyBkPSdNMzIwIDIyNFYzNTJIMTkyVjIyNEgzMjBaJy8+PC9zdmc+'
     var LOGO_OLLAMA = 'data:image/png;base64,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'
 
@@ -53,6 +56,7 @@ window.__ModuleLoader__.load({
       '.dsh-pu-logo{display:block;flex:none;width:14px;height:14px;background-color:currentColor;opacity:.9;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain}',
       '.dsh-pu-logo--opencode{-webkit-mask-image:url("' + LOGO_OPENCODE + '");mask-image:url("' + LOGO_OPENCODE + '")}',
       '.dsh-pu-logo--ollama{-webkit-mask-image:url("' + LOGO_OLLAMA + '");mask-image:url("' + LOGO_OLLAMA + '")}',
+      '.dsh-pu-logo--opendesign{-webkit-mask-image:url("' + LOGO_OPENDESIGN + '");mask-image:url("' + LOGO_OPENDESIGN + '")}',
       '.dsh-pu-logo--generic{display:grid;place-items:center;background-color:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-secondary);border-radius:4px;font-size:9px;font-weight:600;line-height:1;text-transform:uppercase}',
       '.dsh-pu-track{fill:none;stroke:var(--dsw-alias-border-l3);stroke-width:2}',
       '.dsh-pu-fill{fill:none;stroke-width:2;stroke-linecap:round;transition:stroke-dasharray .2s ease}',
@@ -85,6 +89,23 @@ window.__ModuleLoader__.load({
       '.dsh-pu-tokens{margin-top:2px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:18px}',
       '.dsh-pu-error{color:var(--dsw-alias-state-error-primary);font-size:11px;line-height:18px;word-break:break-word}',
       '.dsh-pu-mismatch{margin-top:6px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}',
+      '.dsh-pu-key{margin-top:8px;padding:10px 0 0;border-top:1px solid var(--dsw-alias-border-l1)}',
+      '.dsh-pu-key-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}',
+      '.dsh-pu-key-title{font-weight:500;color:var(--dsw-alias-label-primary)}',
+      '.dsh-pu-key-status{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px;white-space:nowrap}',
+      '.dsh-pu-key-status.is-ok{color:var(--dsw-alias-label-secondary)}',
+      '.dsh-pu-key-actions{display:flex;align-items:center;gap:6px;margin-top:4px}',
+      '.dsh-pu-key-form{display:flex;align-items:center;gap:6px}',
+      '.dsh-pu-key-input{min-width:0;flex:1;height:28px;box-sizing:border-box;padding:0 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-family:inherit;font-size:12px;line-height:20px}',
+      '.dsh-pu-key-input:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}',
+      '.dsh-pu-key-input[disabled]{opacity:.55}',
+      '.dsh-pu-key-btn{flex:none;height:28px;padding:0 10px;border:0;border-radius:8px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);font-family:inherit;font-size:12px;line-height:20px;cursor:pointer}',
+      '.dsh-pu-key-btn:hover{background:var(--dsw-alias-interactive-bg-active,var(--dsw-alias-interactive-bg-hover))}',
+      '.dsh-pu-key-btn[disabled]{cursor:default;opacity:.55}',
+      '.dsh-pu-key-btn--quiet{background:transparent;color:var(--dsw-alias-label-tertiary)}',
+      '.dsh-pu-key-hint{margin-top:4px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}',
+      '.dsh-pu-key-msg{margin-top:3px;color:var(--dsw-alias-label-secondary);font-size:11px;line-height:16px}',
+      '.dsh-pu-key-msg.is-error{color:var(--dsw-alias-state-error-primary)}',
       '.dsh-pu-more{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin-top:8px;padding:8px 0 0;border:0;border-top:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:12px;line-height:18px;text-align:left;cursor:pointer}',
       '.dsh-pu-more:hover{color:var(--dsw-alias-label-primary)}',
       '.dsh-pu-more svg{flex:none;color:var(--dsw-alias-label-tertiary)}',
@@ -154,6 +175,27 @@ window.__ModuleLoader__.load({
       'subscription': 'Subscription {from} – {to}',
       'periodLabel': 'Billing period {from} – {to}',
       'mismatch': '{provider} publishes no usage API — showing the highest used provider',
+      'mismatchError': '{provider}: {reason} — showing the highest used provider',
+      'key.title': 'Open Design Control Key',
+      'key.configured': 'Configured · {source}',
+      'key.notConfigured': 'Not configured',
+      'key.source.stored': 'DSH credential store',
+      'key.source.env': 'environment variable',
+      'key.source.cli': 'local Open Design sign-in',
+      'key.source.none': 'not configured',
+      'key.inputLabel': 'Open Design Control Key',
+      'key.placeholder': 'vela_ctrl_…',
+      'key.save': 'Save',
+      'key.saving': 'Saving…',
+      'key.change': 'Change',
+      'key.cancel': 'Cancel',
+      'key.clear': 'Clear',
+      'key.hint': 'Stored in the DSH credential store; the inference API key is not used for quota.',
+      'key.unavailable': 'The credential store is unavailable in this profile.',
+      'key.saved': 'Control Key saved',
+      'key.cleared': 'Control Key cleared',
+      'key.invalid': 'Enter a Control Key (vela_ctrl_…), not an inference key.',
+      'key.failed': 'Could not update the Control Key',
       'foot': 'Read from each provider usage API · refreshes every 60 s',
       'error.unauthorized': 'API key rejected or expired',
       'error.forbidden': 'No active subscription for this key',
@@ -161,6 +203,11 @@ window.__ModuleLoader__.load({
       'error.timeout': 'Provider did not answer in time',
       'error.network': 'Network unreachable',
       'error.no-credential': 'No API key configured for this provider',
+      'error.control-key-required': 'Open Design needs a Control Key (sign in with the vela CLI or configure one)',
+      'error.no-subscription': 'No active subscription for this workspace',
+      'error.invalid-key': 'Enter a Control Key (vela_ctrl_…), not an inference key.',
+      'error.credentials-unavailable': 'The credential store is unavailable in this profile.',
+      'error.write-failed': 'Could not update the Control Key',
       'error.invalid-response': 'Unrecognized usage response',
       'error.not-found': 'Usage endpoint not found',
       'error.upstream': 'Provider is failing right now',
@@ -201,6 +248,27 @@ window.__ModuleLoader__.load({
       'subscription': '订阅 {from} – {to}',
       'periodLabel': '本期 {from} – {to}',
       'mismatch': '当前模型服务（{provider}）没有用量接口，这里显示占用最高的服务',
+      'mismatchError': '{provider}：{reason}，这里显示占用最高的服务',
+      'key.title': 'Open Design 控制面密钥',
+      'key.configured': '已配置 · {source}',
+      'key.notConfigured': '未配置',
+      'key.source.stored': 'DSH 凭据库',
+      'key.source.env': '环境变量',
+      'key.source.cli': '本机 Open Design 登录态',
+      'key.source.none': '未配置',
+      'key.inputLabel': 'Open Design Control Key',
+      'key.placeholder': 'vela_ctrl_…',
+      'key.save': '保存',
+      'key.saving': '保存中…',
+      'key.change': '更换',
+      'key.cancel': '取消',
+      'key.clear': '清除',
+      'key.hint': '只写入 DSH 凭据库，不会回显；额度查询不使用推理 API key。',
+      'key.unavailable': '当前 profile 没有可用的凭据服务。',
+      'key.saved': '控制面密钥已保存',
+      'key.cleared': '控制面密钥已清除',
+      'key.invalid': '请填写控制面密钥（vela_ctrl_…），不是推理 API key。',
+      'key.failed': '控制面密钥更新失败',
       'foot': '数据来自各服务用量接口，每 60 秒刷新',
       'error.unauthorized': 'API key 无效或已过期',
       'error.forbidden': '该 key 没有生效中的订阅',
@@ -208,6 +276,11 @@ window.__ModuleLoader__.load({
       'error.timeout': '供应商响应超时',
       'error.network': '网络不可达',
       'error.no-credential': '该服务未配置 API key',
+      'error.control-key-required': 'Open Design 需要控制面 Control Key（请先登录 vela CLI 或配置）',
+      'error.no-subscription': '该工作区没有生效中的订阅',
+      'error.invalid-key': '请填写控制面密钥（vela_ctrl_…），不是推理 API key。',
+      'error.credentials-unavailable': '当前 profile 没有可用的凭据服务。',
+      'error.write-failed': '控制面密钥更新失败',
       'error.invalid-response': '无法识别的用量响应',
       'error.not-found': '找不到用量接口',
       'error.upstream': '供应商服务暂时异常',
@@ -631,6 +704,186 @@ window.__ModuleLoader__.load({
      * ------------------------------------------------------------------ */
 
     /**
+     * Read the UI-safe Control Key status attached to an Open Design provider.
+     * @param {Record<string, unknown> | null | undefined} provider - provider entry.
+     * @returns {{ configured: boolean, source: string, writable: boolean }} status.
+     */
+    function controlStatusOf(provider) {
+      var raw = provider !== null && provider !== undefined ? provider.controlKey : null
+      if (raw === null || raw === undefined || typeof raw !== 'object') {
+        return { configured: false, source: 'none', writable: true }
+      }
+      var source = raw.source === 'stored' || raw.source === 'env' || raw.source === 'cli' ? raw.source : 'none'
+      return {
+        configured: raw.configured === true,
+        source: source,
+        writable: raw.writable !== false,
+      }
+    }
+
+    /**
+     * Send one Control Key mutation to the Host route.
+     * @param {'POST' | 'DELETE'} method - mutation method.
+     * @param {string} [key] - Control Key for POST.
+     * @returns {Promise<Record<string, unknown>>} the fresh status.
+     */
+    function controlKeyRequest(method, key) {
+      var controller = typeof AbortController === 'function' ? new AbortController() : null
+      var timer = setTimeout(function () {
+        if (controller !== null) controller.abort()
+      }, FETCH_TIMEOUT_MS)
+      var headers = { accept: 'application/json', 'x-provider-usage-action': 'opendesign-key' }
+      var init = {
+        method: method,
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: headers,
+        signal: controller === null ? undefined : controller.signal,
+      }
+      if (method === 'POST') {
+        headers['content-type'] = 'application/json'
+        init.body = JSON.stringify({ key: key === undefined ? '' : key })
+      }
+      return fetch(KEY_ROUTE, init)
+        .then(function (response) {
+          return response.json().catch(function () { return null }).then(function (payload) {
+            if (payload !== null && typeof payload === 'object' && payload.ok === true) return payload.value
+            var error = payload !== null && typeof payload === 'object' && payload.error !== null && typeof payload.error === 'object' ? payload.error : null
+            throw { code: error !== null && typeof error.code === 'string' ? error.code : 'write-failed' }
+          })
+        })
+        .then(function (value) {
+          clearTimeout(timer)
+          return value
+        }, function (error) {
+          clearTimeout(timer)
+          throw error
+        })
+    }
+
+    /**
+     * Localized message for one Control Key mutation failure.
+     * @param {unknown} error - thrown wire error.
+     * @param {(key: string, vars?: Record<string, unknown>) => string} t - translator.
+     * @returns {string} message.
+     */
+    function controlKeyErrorText(error, t) {
+      var code = error !== null && typeof error === 'object' && typeof error.code === 'string' ? error.code : 'write-failed'
+      if (code === 'invalid-key') return t('key.invalid')
+      if (code === 'credentials-unavailable') return t('key.unavailable')
+      return t('key.failed')
+    }
+
+    /**
+     * Inline Control Key configuration for Open Design providers.
+     * @param {{ provider: Record<string, unknown>, t: Function, onChanged?: Function }} props - form props.
+     * @returns {import('react').ReactElement} the form block.
+     */
+    function ControlKeyForm(props) {
+      var t = props.t
+      var status = controlStatusOf(props.provider)
+      var [value, setValue] = useState('')
+      var [busy, setBusy] = useState(false)
+      var [editing, setEditing] = useState(status.configured === false)
+      var [message, setMessage] = useState(null)
+      function finish(kind, textKey) {
+        setBusy(false)
+        setEditing(false)
+        setMessage({ kind: kind, text: t(textKey) })
+        if (kind === 'ok' && typeof props.onChanged === 'function') props.onChanged()
+      }
+      function fail(error) {
+        setBusy(false)
+        setMessage({ kind: 'error', text: controlKeyErrorText(error, t) })
+      }
+      function onSave(event) {
+        if (event !== null && event !== undefined && typeof event.preventDefault === 'function') event.preventDefault()
+        if (busy || !status.writable) return
+        var key = String(value).trim()
+        if (key === '') {
+          setMessage({ kind: 'error', text: t('key.invalid') })
+          return
+        }
+        setBusy(true)
+        setMessage(null)
+        controlKeyRequest('POST', key).then(function () {
+          setValue('')
+          finish('ok', 'key.saved')
+        }, fail)
+      }
+      function onClear() {
+        if (busy || !status.writable) return
+        setBusy(true)
+        setMessage(null)
+        controlKeyRequest('DELETE').then(function () {
+          setValue('')
+          finish('ok', 'key.cleared')
+        }, fail)
+      }
+      function onCancel() {
+        if (busy) return
+        setValue('')
+        setMessage(null)
+        setEditing(false)
+      }
+      var showClear = status.configured && status.source === 'stored' && status.writable
+      var showForm = !status.configured || editing
+      return h('div', { className: 'dsh-pu-key' },
+        h('div', { className: 'dsh-pu-key-head' },
+          h('span', { className: 'dsh-pu-key-title' }, t('key.title')),
+          h('span', { className: 'dsh-pu-key-status' + (status.configured ? ' is-ok' : '') },
+            status.configured ? t('key.configured', { source: t('key.source.' + status.source) }) : t('key.notConfigured')),
+        ),
+        status.configured && !editing
+          ? h('div', { className: 'dsh-pu-key-actions' },
+            status.writable ? h('button', {
+              type: 'button',
+              className: 'dsh-pu-key-btn dsh-pu-key-btn--quiet',
+              disabled: busy,
+              onClick: function () { setMessage(null); setEditing(true) },
+            }, t('key.change')) : null,
+            showClear ? h('button', {
+              type: 'button',
+              className: 'dsh-pu-key-btn dsh-pu-key-btn--quiet',
+              disabled: busy,
+              onClick: onClear,
+            }, t('key.clear')) : null,
+          )
+          : null,
+        showForm
+          ? h('form', { className: 'dsh-pu-key-form', onSubmit: onSave },
+            h('input', {
+              type: 'password',
+              className: 'dsh-pu-key-input',
+              value: value,
+              placeholder: t('key.placeholder'),
+              autoComplete: 'off',
+              spellCheck: false,
+              disabled: busy || !status.writable,
+              'aria-label': t('key.inputLabel'),
+              onChange: function (event) { setValue(event.target.value) },
+            }),
+            h('button', {
+              type: 'submit',
+              className: 'dsh-pu-key-btn',
+              disabled: busy || !status.writable || String(value).trim() === '',
+            }, busy ? t('key.saving') : t('key.save')),
+            status.configured ? h('button', {
+              type: 'button',
+              className: 'dsh-pu-key-btn dsh-pu-key-btn--quiet',
+              disabled: busy,
+              onClick: onCancel,
+            }, t('key.cancel')) : null,
+          )
+          : null,
+        showForm ? h('div', { className: 'dsh-pu-key-hint' }, status.writable ? t('key.hint') : t('key.unavailable')) : null,
+        message === null || message === undefined
+          ? null
+          : h('div', { className: 'dsh-pu-key-msg' + (message.kind === 'error' ? ' is-error' : '') }, message.text),
+      )
+    }
+
+    /**
      * The ring glyph: 14px viewBox, 2px stroke, exactly like the shipped
      * context meter so the two readings sit on the same optical line.
      * @param {{ percent: number, tint: string }} props - reading and tint.
@@ -665,7 +918,7 @@ window.__ModuleLoader__.load({
      */
     function ProviderMark(props) {
       var kind = typeof props.kind === 'string' ? props.kind : ''
-      if (kind === 'opencode' || kind === 'ollama') {
+      if (kind === 'opencode' || kind === 'ollama' || kind === 'opendesign') {
         return h('span', {
           className: 'dsh-pu-logo dsh-pu-logo--' + kind,
           'data-provider-logo': kind,
@@ -904,6 +1157,25 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Stable partition that puts the active provider first.
+     * @param {Array<Record<string, unknown>>} items - items to order.
+     * @param {string} property - id field name.
+     * @param {string | null} activeId - provider currently in use.
+     * @returns {Array<Record<string, unknown>>} ordered copy.
+     */
+    function activeFirstBy(items, property, activeId) {
+      if (!Array.isArray(items) || typeof activeId !== 'string' || activeId === '') return items
+      var active = []
+      var rest = []
+      for (var index = 0; index < items.length; index += 1) {
+        var item = items[index]
+        if (item !== null && item !== undefined && String(item[property]) === activeId) active.push(item)
+        else rest.push(item)
+      }
+      return active.length === 0 ? items : active.concat(rest)
+    }
+
+    /**
      * The overview gauge: one ring with the reading in its centre.
      * @param {{ percent: number, label: string, tint: string }} props - reading.
      * @returns {import('react').ReactElement} the gauge.
@@ -957,7 +1229,9 @@ window.__ModuleLoader__.load({
         return function () { document.removeEventListener('keydown', onKeyDown) }
       }, [props.onClose])
       var percent = typeof overview.percent === 'number' ? overview.percent : 0
-      var parts = Array.isArray(overview.parts) ? overview.parts : []
+      var activeProviderId = typeof props.activeProviderId === 'string' ? props.activeProviderId : null
+      var orderedProviders = activeFirstBy(providers, 'id', activeProviderId)
+      var parts = activeFirstBy(Array.isArray(overview.parts) ? overview.parts : [], 'providerId', activeProviderId)
       var note = t('overviewNote', {
         providers: num(overview.providers),
         windows: num(overview.windows),
@@ -1028,9 +1302,12 @@ window.__ModuleLoader__.load({
             ),
           ),
           h('div', { className: 'dsh-pu-grid' },
-            providers.map(function (provider) {
+            orderedProviders.map(function (provider) {
               return h('div', { className: 'dsh-pu-card', key: String(provider.id) },
                 h(ProviderBlock, { provider: provider, t: t }),
+                provider.kind === 'opendesign' && controlStatusOf(provider).configured !== true
+                  ? h(ControlKeyForm, { t: t, provider: provider, onChanged: props.onKeyChanged })
+                  : null,
               )
             }),
           ),
@@ -1051,6 +1328,9 @@ window.__ModuleLoader__.load({
       var state = props.state
       var t = props.t
       var position = props.position
+      var controlProvider = props.controlProvider !== undefined && props.controlProvider !== null
+        ? props.controlProvider
+        : (props.provider !== null && props.provider !== undefined && props.provider.kind === 'opendesign' ? props.provider : null)
       return ReactDOM.createPortal(
         h('div', {
           className: 'dsh-pu-panel',
@@ -1080,6 +1360,9 @@ window.__ModuleLoader__.load({
         props.notice === null || props.notice === undefined
           ? null
           : h('div', { className: 'dsh-pu-mismatch' }, props.notice),
+        controlProvider === null
+          ? null
+          : h(ControlKeyForm, { t: t, provider: controlProvider, onChanged: props.onKeyChanged }),
         h('button', {
           type: 'button',
           className: 'dsh-pu-more',
@@ -1187,9 +1470,27 @@ window.__ModuleLoader__.load({
           percent: Math.round(percent),
         })
         : ''
-      var notice = currentProviderId !== null && provider !== null && provider.id !== currentProviderId
-        ? t('mismatch', { provider: currentProviderId })
-        : null
+      var controlProvider = null
+      if (currentProvider !== null && currentProvider.kind === 'opendesign') {
+        controlProvider = currentProvider
+      } else if (provider !== null && provider.kind === 'opendesign') {
+        controlProvider = provider
+      }
+      var activeProviderId = currentProviderId
+      if (activeProviderId === null && state !== null && state !== undefined && state.selection !== null && state.selection !== undefined && typeof state.selection.providerId === 'string') {
+        activeProviderId = state.selection.providerId
+      }
+      var notice = null
+      if (currentProviderId !== null && provider !== null && provider.id !== currentProviderId) {
+        if (currentProvider !== null && currentProvider.id === currentProviderId && currentProvider.status === 'error') {
+          notice = t('mismatchError', {
+            provider: String(currentProvider.name || currentProvider.id),
+            reason: localizeError(currentProvider.error, t),
+          })
+        } else {
+          notice = t('mismatch', { provider: currentProviderId })
+        }
+      }
 
       // A model switch can drop the reading while the entry stays mounted.
       useEffect(function () {
@@ -1270,6 +1571,7 @@ window.__ModuleLoader__.load({
           state: state,
           t: t,
           provider: provider,
+          controlProvider: controlProvider,
           notice: notice,
           position: position,
           panelRef: panelRef,
@@ -1279,14 +1581,17 @@ window.__ModuleLoader__.load({
             setOverviewOpen(true)
           },
           onRefresh: function () { probe(true) },
+          onKeyChanged: function () { probe(true) },
         })
         : null,
       overviewOpen && state !== null && state !== undefined
         ? h(UsageOverviewDialog, {
           state: state,
           t: t,
+          activeProviderId: activeProviderId,
           loading: current.loading,
           onRefresh: function () { probe(true) },
+          onKeyChanged: function () { probe(true) },
           onClose: function () { setOverviewOpen(false) },
         })
         : null,

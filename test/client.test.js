@@ -280,3 +280,30 @@ test('a provider whose probe failed switches the mark and still falls back', asy
   const rendered = mark.type(mark.props)
   assert.match(rendered.props.className, /dsh-pu-logo--ollama/)
 })
+
+test('an Open Design provider renders its own logo and reading', async () => {
+  const state = {
+    ...STATE,
+    providers: [{
+      id: 'opendesign', kind: 'opendesign', name: 'Open Design', status: 'ok',
+      windows: [{ id: 'rolling', percent: 32.5 }, { id: 'weekly', percent: 6 }],
+      primary: { windowId: 'rolling', percent: 32.5 },
+    }],
+    selection: { providerId: 'opendesign', windowId: 'rolling', percent: 32.5 },
+  }
+  const plugin = await loadPlugin(state)
+  const entry = mount({ directoryFor: () => directoryOf({ provider: 'opendesign', model: 'claude-haiku-5.5' }) }, plugin)
+  const { element, cleanups } = await renderEntry(entry, {
+    sessionId: 'session-opendesign',
+    t: key => key,
+    useProjection: () => ({ lastUsed: null, next: { provider: 'opendesign', model: 'claude-haiku-5.5' } }),
+  })
+  for (const cleanup of cleanups) cleanup()
+  assert.equal(element.props['data-dsh-provider-usage'], 'opendesign')
+  const trigger = element.props.children[0]
+  const mark = trigger.props.children[0]
+  assert.equal(mark.props.kind, 'opendesign')
+  const rendered = mark.type(mark.props)
+  assert.match(rendered.props.className, /dsh-pu-logo--opendesign/)
+  assert.match(String(trigger.props['aria-label']), /33%/)
+})
