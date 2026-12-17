@@ -12,6 +12,11 @@
  * - Ollama Cloud: `GET /api/balance` answers the included allowance and its
  *   period; `GET /api/usage?range=30d` answers token totals the period can be
  *   cut from.
+ * - Open Design: the control plane (`amr-api.open-design.ai`) answers the
+ *   current workspace and its `billing/preflight` coding-plan windows. The
+ *   model endpoint's sk-amr inference key cannot read quota, so a Control Key
+ *   (credential store, environment aliases, or the CLI's local sign-in) is
+ *   resolved separately.
  *
  * Windows carry percentages; dollar figures come from the payload, and a
  * projection is attached when enough of a window has elapsed to extrapolate
@@ -22,11 +27,18 @@
 
 import { asObject, requestJson, UpstreamError } from './http.js'
 import { normalizeOpencodeActivity, normalizeOpencodeStatus, normalizeOpencodeUsage } from './opencode.js'
-import { discoverProviders, resolveApiKey } from './providers.js'
+import { normalizeOpenDesignPreflight, normalizeOpenDesignWorkspaceCurrent } from './opendesign.js'
+import {
+  clearOpenDesignControlKey, describeOpenDesignControlKey, discoverProviders, inspectOpenDesignControlKey,
+  openDesignWorkspaceId, resolveApiKey, setOpenDesignControlKey,
+} from './providers.js'
 import { isoOr, numberOr, projectWindow, round, timeOr } from './values.js'
 
 /** Range requested from the Ollama usage endpoint; the period is cut from its buckets. */
 const OLLAMA_USAGE_RANGE = '30d'
+
+/** Fixed control-plane origin for Open Design workspace quota. */
+const OPENDESIGN_CONTROL_API = 'https://amr-api.open-design.ai/api/v1'
 
 /**
  * Sum the token totals of usage buckets that start inside one period.
@@ -291,6 +303,47 @@ async function probeOllama(baseURL, apiKey, timeoutMs) {
 }
 
 /**
+ * Probe one Open Design provider through its control plane.
+ *
+ * The sk-amr inference key is never sent here; the caller passes the resolved
+ * Control Key. The workspace is pinned from the environment when present,
+ * otherwise read from the control plane's current workspace.
+ * @param {string} controlKey - resolved Control Key.
+ * @param {string | undefined} workspaceOverride - pinned workspace id.
+ * @param {number} timeoutMs - per-request timeout.
+ * @returns {Promise<{ windows: Array<Record<string, unknown>> }>} facts.
+ */
+async function probeOpenDesign(controlKey, workspaceOverride, timeoutMs) {
+  const authorization = { authorization: 'Bearer ' + controlKey }
+  let workspace = workspaceOverride
+  if (workspace === undefined) {
+    const current = await requestJson(OPENDESIGN_CONTROL_API + '/workspaces/current', {
+      headers: authorization,
+      timeoutMs,
+    })
+    workspace = normalizeOpenDesignWorkspaceCurrent(current)
+    if (workspace === undefined) {
+      throw new UpstreamError('invalid-response', 'the workspace endpoint answered no recognizable workspace')
+    }
+  }
+  const payload = await requestJson(
+    OPENDESIGN_CONTROL_API + '/workspaces/' + encodeURIComponent(workspace) + '/billing/preflight',
+    {
+      headers: { ...authorization, 'x-vela-workspace-id': workspace },
+      timeoutMs,
+    },
+  )
+  const normalized = normalizeOpenDesignPreflight(payload, workspace)
+  if (normalized === undefined) {
+    throw new UpstreamError('invalid-response', 'the billing endpoint answered no recognizable allowance')
+  }
+  if (normalized.windows.length === 0) {
+    throw new UpstreamError('no-subscription', 'the workspace has no active subscription')
+  }
+  return normalized
+}
+
+/**
  * Probe one provider.
  * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
  * @param {ReturnType<typeof discoverProviders>[number]} provider - discovered provider.
@@ -299,6 +352,15 @@ async function probeOllama(baseURL, apiKey, timeoutMs) {
  */
 async function probeProvider(ctx, provider, options) {
   const base = { id: provider.id, name: provider.name, kind: provider.kind }
+  let controlKeyInfo
+  if (provider.kind === 'opendesign') {
+    controlKeyInfo = await inspectOpenDesignControlKey(ctx)
+    base.controlKey = {
+      configured: controlKeyInfo.key !== undefined,
+      source: controlKeyInfo.source,
+      writable: controlKeyInfo.writable,
+    }
+  }
   let apiKey
   try {
     apiKey = await resolveApiKey(ctx, provider)
@@ -318,9 +380,26 @@ async function probeProvider(ctx, provider, options) {
     }
   }
   try {
-    const facts = provider.kind === 'opencode'
-      ? await probeOpencode(provider.baseURL, apiKey, options.requestTimeoutMs)
-      : await probeOllama(provider.baseURL, apiKey, options.requestTimeoutMs)
+    let facts
+    if (provider.kind === 'opencode') {
+      facts = await probeOpencode(provider.baseURL, apiKey, options.requestTimeoutMs)
+    } else if (provider.kind === 'opendesign') {
+      const controlKey = controlKeyInfo === undefined ? undefined : controlKeyInfo.key
+      if (controlKey === undefined) {
+        return {
+          ...base,
+          status: 'error',
+          windows: [],
+          error: {
+            code: 'control-key-required',
+            message: 'Open Design quota requires a Control Key, not the inference API key',
+          },
+        }
+      }
+      facts = await probeOpenDesign(controlKey, openDesignWorkspaceId(), options.requestTimeoutMs)
+    } else {
+      facts = await probeOllama(provider.baseURL, apiKey, options.requestTimeoutMs)
+    }
     return { ...base, status: 'ok', ...facts }
   } catch (error) {
     // A provider that simply publishes no usage route is hidden instead of
@@ -432,6 +511,29 @@ export function createUsageService(ctx, options) {
     /** @returns {Record<string, unknown> | undefined} the last snapshot, if any. */
     snapshot() {
       return snapshot
+    },
+    /** @returns {Promise<Record<string, unknown>>} UI-safe Control Key status. */
+    async controlKeyStatus() {
+      return describeOpenDesignControlKey(ctx)
+    },
+    /**
+     * Store a Control Key and invalidate the cached snapshot.
+     * @param {unknown} raw - pasted Control Key.
+     * @returns {Promise<Record<string, unknown>>} result with fresh status.
+     */
+    async setControlKey(raw) {
+      const result = await setOpenDesignControlKey(ctx, raw)
+      if (result.ok === true) snapshotAt = 0
+      return result
+    },
+    /**
+     * Clear the stored Control Key and invalidate the cached snapshot.
+     * @returns {Promise<Record<string, unknown>>} result with fresh status.
+     */
+    async clearControlKey() {
+      const result = await clearOpenDesignControlKey(ctx)
+      if (result.ok === true) snapshotAt = 0
+      return result
     },
   }
 }

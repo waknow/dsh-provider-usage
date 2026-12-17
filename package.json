@@ -19,7 +19,8 @@
     "provider-usage",
     "quota",
     "opencode",
-    "ollama"
+    "ollama",
+    "open-design"
   ],
   "exports": {
     ".": "./index.js",

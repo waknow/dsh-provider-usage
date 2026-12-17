@@ -5,13 +5,20 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { normalizeOpencodeActivity, normalizeOpencodeStatus, normalizeOpencodeUsage } from '../host/opencode.js'
+import { normalizeOpenDesignPreflight, normalizeOpenDesignWorkspaceCurrent } from '../host/opendesign.js'
 import {
   attachUsageStats, buildOverview, costPerMillion, normalizeOllamaUsage, periodTokens, primaryWindowOf,
   selectDefault,
 } from '../host/usage.js'
-import { providerKindOf } from '../host/providers.js'
+import {
+  clearOpenDesignControlKey, controlKeyFromAmrConfig, describeOpenDesignControlKey, normalizeOpenDesignControlKey,
+  providerKindOf, resolveOpenDesignControlKey, setOpenDesignControlKey,
+} from '../host/providers.js'
 
 /** The opencode.ai/zen/go/v1/usage payload observed on 2026-11-23. */
 const OPENCODE_PAYLOAD = {
@@ -82,11 +89,140 @@ const OLLAMA_USAGE = {
 
 const NOW = Date.parse('2026-11-23T09:30:00.000Z')
 
+/**
+ * A synthetic Open Design `billing/preflight` payload in its nested
+ * `codingPlan` shape: the weekly window arrives before the 5-hour one, so the
+ * normalizer must identify windows by duration rather than response order.
+ */
+const OPENDESIGN_PREFLIGHT = {
+  balanceUsd: '12.5',
+  codingPlan: {
+    eligible: true,
+    workspaceId: 'ws_abc123',
+    workspaceMemberId: 'member_1',
+    membershipTier: 'go',
+    windows: [
+      {
+        policyId: 'weekly',
+        durationSeconds: 604_800,
+        usedCredits: '9000',
+        remainingCredits: '141000',
+        limitCredits: '150000',
+        resetsAt: '2026-11-30T00:00:00.000Z',
+      },
+      {
+        policyId: 'five-hour',
+        durationSeconds: 18_000,
+        usedCredits: '16251',
+        remainingCredits: '33749',
+        limitCredits: '50000',
+        resetsAt: '2026-11-23T14:00:00.000Z',
+      },
+    ],
+  },
+}
+
 test('classifies provider endpoints by host', () => {
   assert.equal(providerKindOf('https://opencode.ai/zen/go/v1'), 'opencode')
   assert.equal(providerKindOf('https://ollama.com/v1'), 'ollama')
+  assert.equal(providerKindOf('https://amr-link.open-design.ai/v1'), 'opendesign')
   assert.equal(providerKindOf('https://api.deepseek.com/anthropic'), undefined)
   assert.equal(providerKindOf('not a url'), undefined)
+})
+
+test('normalizes the Open Design preflight windows by duration', () => {
+  const normalized = normalizeOpenDesignPreflight(OPENDESIGN_PREFLIGHT, 'ws_abc123', NOW)
+  assert.ok(normalized !== undefined)
+  assert.deepEqual(normalized.windows.map(window => window.id), ['rolling', 'weekly'])
+  const rolling = normalized.windows[0]
+  assert.equal(rolling.percent, 32.5)
+  assert.equal(rolling.resetsAt, '2026-11-23T14:00:00.000Z')
+  assert.equal(rolling.startedAt, '2026-11-23T09:00:00.000Z')
+  assert.equal(rolling.source, 'console')
+  assert.ok(rolling.projection !== undefined && rolling.projection.percent > 100)
+  const weekly = normalized.windows[1]
+  assert.equal(weekly.percent, 6)
+  assert.equal(weekly.resetsAt, '2026-11-30T00:00:00.000Z')
+  assert.equal(weekly.startedAt, '2026-11-23T00:00:00.000Z')
+})
+
+test('rejects mismatched or malformed Open Design quota responses', () => {
+  assert.equal(normalizeOpenDesignPreflight(OPENDESIGN_PREFLIGHT, 'ws_other'), undefined)
+  assert.equal(normalizeOpenDesignPreflight({ codingPlan: { eligible: true, windows: [] } }, 'ws_abc123'), undefined)
+  assert.deepEqual(
+    normalizeOpenDesignPreflight({ codingPlan: { eligible: false, workspaceId: 'ws_abc123', windows: [] } }, 'ws_abc123'),
+    { windows: [] },
+  )
+  const badWindow = {
+    codingPlan: {
+      eligible: true,
+      windows: [{ durationSeconds: 18_000, usedCredits: '1', limitCredits: '0', resetsAt: '2026-11-23T14:00:00.000Z' }],
+    },
+  }
+  assert.equal(normalizeOpenDesignPreflight(badWindow, 'ws_abc123'), undefined)
+  assert.equal(normalizeOpenDesignWorkspaceCurrent({ activeWorkspaceId: 'ws_abc123' }), 'ws_abc123')
+  assert.equal(normalizeOpenDesignWorkspaceCurrent({ workspaceId: 'bad id!' }), undefined)
+})
+
+test('reads Open Design control keys without accepting inference keys', () => {
+  assert.equal(normalizeOpenDesignControlKey('Bearer vela_ctrl_abc'), 'vela_ctrl_abc')
+  assert.equal(normalizeOpenDesignControlKey('sk-amr-inference'), undefined)
+  assert.equal(normalizeOpenDesignControlKey(''), undefined)
+  assert.equal(controlKeyFromAmrConfig({ profiles: { prod: { controlKey: 'vela_ctrl_local' } } }), 'vela_ctrl_local')
+  assert.equal(controlKeyFromAmrConfig({ profiles: { prod: { runtimeKey: 'sk-amr-x' } } }), undefined)
+})
+
+test('resolves Open Design control keys from the credential store before the local CLI sign-in', async () => {
+  const names = ['AMR_HOME', 'OPENDESIGN_CONTROL_KEY', 'VELA_CONTROL_KEY']
+  const previous = Object.fromEntries(names.map(name => [name, process.env[name]]))
+  for (const name of names.slice(1)) delete process.env[name]
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-provider-usage-od-'))
+  writeFileSync(join(directory, 'config.json'), JSON.stringify({ profiles: { prod: { controlKey: 'vela_ctrl_file' } } }))
+  process.env.AMR_HOME = directory
+  const credentialsCtx = {
+    get: name => name === 'credentials'
+      ? { resolve: async ref => ({ value: ref === 'OPENDESIGN_CONTROL_KEY' ? 'vela_ctrl_cred' : 'sk-amr-nope' }) }
+      : undefined,
+  }
+  try {
+    assert.equal(await resolveOpenDesignControlKey(credentialsCtx), 'vela_ctrl_cred')
+    const inferenceOnly = { get: name => name === 'credentials' ? { resolve: async () => ({ value: 'sk-amr-nope' }) } : undefined }
+    assert.equal(await resolveOpenDesignControlKey(inferenceOnly), 'vela_ctrl_file')
+    process.env.OPENDESIGN_CONTROL_KEY = 'vela_ctrl_env'
+    assert.equal(await resolveOpenDesignControlKey({ get: () => undefined }), 'vela_ctrl_env')
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+    for (const name of names) {
+      if (previous[name] === undefined) delete process.env[name]
+      else process.env[name] = previous[name]
+    }
+  }
+})
+
+test('stores, describes, and clears the Open Design Control Key in the credential store', async () => {
+  const store = new Map()
+  const credentials = {
+    resolve: async ref => store.has(ref) ? { value: store.get(ref), source: 'file' } : undefined,
+    set: async (ref, value) => { store.set(ref, value) },
+    unset: async ref => { store.delete(ref) },
+  }
+  const ctx = { get: name => name === 'credentials' ? credentials : undefined }
+  assert.deepEqual(await describeOpenDesignControlKey(ctx), { configured: false, source: 'none', writable: true })
+  const rejected = await setOpenDesignControlKey(ctx, 'sk-amr-inference-key')
+  assert.deepEqual(rejected, { ok: false, reason: 'invalid-key' })
+  assert.equal(store.size, 0)
+
+  const saved = await setOpenDesignControlKey(ctx, 'Bearer vela_ctrl_saved')
+  assert.equal(saved.ok, true)
+  assert.deepEqual(saved.status, { configured: true, source: 'stored', writable: true })
+  assert.equal(store.get('OPENDESIGN_CONTROL_KEY'), 'vela_ctrl_saved')
+  assert.equal(await resolveOpenDesignControlKey(ctx), 'vela_ctrl_saved')
+  assert.deepEqual(await describeOpenDesignControlKey(ctx), { configured: true, source: 'stored', writable: true })
+
+  const cleared = await clearOpenDesignControlKey(ctx)
+  assert.equal(cleared.ok, true)
+  assert.deepEqual(cleared.status, { configured: false, source: 'none', writable: true })
+  assert.equal(store.has('OPENDESIGN_CONTROL_KEY'), false)
 })
 
 test('normalizes the live OpenCode Go payload into three windows', () => {
@@ -239,4 +375,23 @@ test('names each provider primary window and aggregates the overview', () => {
   assert.deepEqual(selectDefault([opencode, ollama]), { providerId: 'opencode-go', windowId: 'monthly', percent: 39.41 })
   assert.equal(selectDefault([{ id: 'x', status: 'error', windows: [] }]), undefined)
   assert.equal(selectDefault([]), undefined)
+})
+
+test('a percent-only Open Design window joins the overview without a dollar total', () => {
+  const openDesign = {
+    id: 'opendesign',
+    name: 'Open Design',
+    kind: 'opendesign',
+    status: 'ok',
+    windows: normalizeOpenDesignPreflight(OPENDESIGN_PREFLIGHT, 'ws_abc123', NOW).windows,
+  }
+  openDesign.primary = primaryWindowOf(openDesign)
+  assert.deepEqual(openDesign.primary, { windowId: 'rolling', percent: 32.5 })
+  const overview = buildOverview([openDesign])
+  assert.equal(overview.providers, 1)
+  assert.equal(overview.windows, 2)
+  assert.equal(overview.limitUSD, 0)
+  assert.equal(overview.percent, undefined)
+  assert.equal(overview.parts[0].providerId, 'opendesign')
+  assert.equal(overview.parts[0].kind, 'opendesign')
 })

@@ -8,9 +8,9 @@
  * `/provider-usage/state`. The browser half (`exports ./client`) renders the
  * ring left of the model selector and reads that route.
  *
- * Nothing here writes configuration, spends quota beyond a read-only usage
- * call per provider and minute, or reaches a provider the user has not
- * configured.
+ * Queries stay read-only. The one explicit mutation is the Open Design
+ * Control Key configuration route, which writes only to the DSH credential
+ * store after a user submits it.
  * @module @local/dsh-provider-usage
  */
 
