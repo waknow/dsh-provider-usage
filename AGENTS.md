@@ -306,7 +306,7 @@ Host `codeForStatus`：`unauthorized` / `forbidden` / `not-found` / `rate-limite
 
 - 只读 `ROUTE = 'provider-usage/state'`（**无前导斜杠**，依赖 `<base href="./">`），`credentials: 'same-origin'`、`cache: 'no-store'`；`payload.ok !== true` 视为错误。
 - 模块级只有一个 `view` store + `listeners` + `pending`：所有挂载实例共享一次轮询。不要每个组件各自轮询；唯一允许组件内发起的 fetch 是 `ControlKeyForm` 对 `provider-usage/opendesign-key` 的用户触发的 `POST`/`DELETE`（同样用无前导斜杠的相对路径、同源、`no-store`，并带 `x-provider-usage-action: opendesign-key`）。
-- Control Key 表单只对 `kind === 'opendesign'` 的当前服务详情弹框（无论服务是否有可用读数） / 未配置时的总览卡片显示：显示 `{configured, source, writable}` 状态；未配置时直接展开 `type=password` 输入框；已配置后总览卡片隐藏该入口，只在详情弹框里折叠为状态行 +「更换」+（仅 `source === 'stored' && writable` 时）「清除」，点「更换」才展开输入并带「取消」。**不得**回填或展示已保存密钥，输入框在保存/清除成功后清空；`writable=false` 时禁用输入与按钮并提示。保存/清除成功后调用 `probe(true)` 刷新快照。
+- Control Key 表单只对 `kind === 'opendesign'` 的当前服务详情弹框（仅在未配置时显示输入表单，无论服务是否有可用读数） / 总览里的 Open Design 卡片（始终显示）显示：显示 `{configured, source, writable}` 状态；未配置时直接展开 `type=password` 输入框；已配置后详情弹框不再显示密钥区块，只在总览卡片里折叠为状态行 +「更换」+（仅 `source === 'stored' && writable` 时）「清除」，点「更换」才展开输入并带「取消」。**不得**回填或展示已保存密钥，输入框在保存/清除成功后清空；`writable=false` 时禁用输入与按钮并提示。保存/清除成功后调用 `probe(true)` 刷新快照。
 - 总览弹框的 provider 卡片与占比 chips 以「正在使用的 provider」开头（`activeProviderId` 取当前模型的服务；缺失时退 `state.selection.providerId`），其余保持 Host 快照的配置顺序；不要改动 Host 的 `selection`/`overview.parts` 顺序口径。
 - `useProjection('modelSelection')` 的形状是 `{ next, lastUsed }`，`provider` 是 route key；优先 `next`，缺失时回退 `lastUsed`，再读模型目录 `current`，最后才在完全没有当前服务信息时回退 `state.selection`。
 - 所有用户可见文案必须同时进 `EN` 与 `ZH`（key 集合一致）；运行期优先用 `props.t`（locale 服务），否则按 `document.lang` 选内置字典。新增 `window.<id>`、`error.<code>`、总览/弹框字段时，两份字典一起加，否则中文界面会漏英文。

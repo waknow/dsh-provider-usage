@@ -1278,7 +1278,7 @@ window.__ModuleLoader__.load({
             orderedProviders.map(function (provider) {
               return h('div', { className: 'dsh-pu-card', key: String(provider.id) },
                 h(ProviderBlock, { provider: provider, t: t }),
-                provider.kind === 'opendesign' && controlStatusOf(provider).configured !== true
+                provider.kind === 'opendesign'
                   ? h(ControlKeyForm, { t: t, provider: provider, onChanged: props.onKeyChanged })
                   : null,
               )
@@ -1330,7 +1330,7 @@ window.__ModuleLoader__.load({
           }, h(RefreshGlyph, null)),
         ),
         h(ProviderBlock, { provider: props.provider, t: t }),
-        controlProvider === null
+        controlProvider === null || controlStatusOf(controlProvider).configured === true
           ? null
           : h(ControlKeyForm, { t: t, provider: controlProvider, onChanged: props.onKeyChanged }),
         h('button', {
