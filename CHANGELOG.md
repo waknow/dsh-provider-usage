@@ -2,7 +2,7 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.3.0] - 2026-12-17
 
 ### Fixed
 
@@ -50,3 +50,4 @@
 
 [0.2.0]: https://github.com/waknow/dsh-provider-usage/releases/tag/v0.2.0
 [0.2.1]: https://github.com/waknow/dsh-provider-usage/releases/tag/v0.2.1
+[0.3.0]: https://github.com/waknow/dsh-provider-usage/releases/tag/v0.3.0
